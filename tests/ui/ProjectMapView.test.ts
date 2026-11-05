@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Router } from 'vue-router'
 import App from '@/App.vue'
 import ProjectMapView from '@/views/ProjectMapView.vue'
+import { useAppMode } from '@/composables/useAppMode'
 import {
   createProject,
   createProjectWithTask,
@@ -25,6 +26,9 @@ async function mountAppAt(path: string, pinia: Pinia): Promise<{ wrapper: Return
   const router = createTestRouter()
   await router.push(path)
   await router.isReady()
+  // 新版 App.vue 有登录门禁：未登录且非本地模式时只渲染登录页。
+  // 这两个用例测的是地图/导航本身，等价于用户在登录页点了「不登录，用本地项目」。
+  useAppMode().continueLocally()
   const wrapper = mount(App, { global: { plugins: [pinia, router] } })
   await flushPromises()
   return { wrapper, router }
@@ -44,15 +48,15 @@ describe('顶部导航', () => {
     const { pinia } = setupStoreWithPinia()
     const { wrapper, router } = await mountAppAt('/', pinia)
 
-    const labels = () => wrapper.findAll('nav button').map((button) => button.text())
+    const labels = () => wrapper.findAll('nav a').map((link) => link.text())
     const activeLabels = () =>
       wrapper
-        .findAll('nav button')
-        .filter((button) => button.classes().includes('active'))
-        .map((button) => button.text())
+        .findAll('nav a')
+        .filter((link) => link.classes().includes('is-active'))
+        .map((link) => link.text())
 
-    expect(labels()).toEqual(['工作台', '项目地图', '论文推荐'])
-    expect(activeLabels()).toEqual(['工作台'])
+    expect(labels()).toEqual(['总览', '计划', '记录', '资料', '顾问', '项目地图', '论文推荐'])
+    expect(activeLabels()).toEqual(['总览'])
 
     await router.push('/map')
     await flushPromises()
