@@ -2,10 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AiStatus from '@/components/AiStatus.vue'
-import CloudProjectWorkbench from '@/components/CloudProjectWorkbench.vue'
 import EvidenceForm from '@/components/EvidenceForm.vue'
 import MaterialUploader from '@/components/MaterialUploader.vue'
-import ProjectCreate from '@/components/ProjectCreate.vue'
 import ProjectProfileForm from '@/components/ProjectProfileForm.vue'
 import RecommendationList from '@/components/RecommendationList.vue'
 import UnderstandingDraftCard from '@/components/UnderstandingDraftCard.vue'
@@ -18,9 +16,7 @@ import {
   type UnderstandingDraftView,
 } from '@/components/materialTypes'
 import { CHINESE_NUM, WEEK_LABELS, useWorkbenchStore } from '@/stores/workbench'
-import { usePlatformStore } from '@/stores/platform'
 import { deriveDoubtSnapshots, deriveEvidenceSnapshots, toDisplayTime } from '@/domain/activity'
-import { buildLocalProjectExport, serializeProjectExport } from '@/domain/projectExport'
 import { deriveTaskSnapshots, findClaimedTaskFor, taskStatusText } from '@/domain/progress'
 import {
   MAX_ADVISOR_CHAT_QUESTION_LENGTH,
@@ -51,7 +47,6 @@ import type { ChatMessage, Material, Milestone, SuggestedStep } from '@/types/pl
  */
 
 const store = useWorkbenchStore()
-const platform = usePlatformStore()
 const router = useRouter()
 
 const project = computed(() => store.current)
@@ -62,7 +57,7 @@ const flowNodes = computed(() =>
   (project.value?.ms ?? []).map((m, i) => ({
     ...m,
     label: CHINESE_NUM[i],
-    sub: m.s === 'done' ? '已完成' : m.s === 'cur' ? `${m.sub} · ${m.p}%` : '未开始',
+    sub: m.s === 'done' ? '已完成' : m.s === 'cur' ? (m.p > 0 ? `${m.sub} · ${m.p}%` : m.sub) : '未开始',
   })),
 )
 
@@ -75,6 +70,8 @@ function badge(m: Milestone, i: number) {
 }
 
 /* ------------------------------------------------------------ 活跃度 */
+
+const hasWeekly = computed(() => (project.value?.weekly ?? []).some((value) => value > 0))
 
 const weekBars = computed(() => {
   const list = project.value?.weekly ?? [0, 0, 0, 0]
@@ -298,40 +295,6 @@ const openDoubts = computed(() => derived.value?.doubts ?? [])
 
 /** 右栏「最近证据」：结构与后端快照同源 */
 const recentEvidence = computed(() => project.value?.evidence ?? [])
-
-/** 切换项目用稳定 projectId，不用数组下标 */
-function onSelectProject(projectId: string) {
-  const result = store.selectProject(projectId)
-  if (!result.ok) notifyFailure(result)
-}
-
-/**
- * 下载本地项目 JSON（V5-C：学生自助带走数据）。
- *
- * 本地项目没有账号，数据只在这台机器上；导出是纯函数序列化，不发请求。
- * 云端项目的导出在云端工作台里，两处不共用按钮——投影语义不同。
- */
-function downloadLocalProjectJson() {
-  const current = project.value
-  if (current === undefined) return
-  try {
-    const text = serializeProjectExport(
-      buildLocalProjectExport({ project: current, exportedAt: new Date().toISOString() }),
-    )
-    const blob = new Blob([text], { type: 'application/json;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `${(current.short || current.name).replace(/[\\/:*?"<>|]+/g, '-')}-项目导出.json`
-    document.body.appendChild(anchor)
-    anchor.click()
-    anchor.remove()
-    URL.revokeObjectURL(url)
-    store.toast('项目已导出为 JSON，可以在浏览器的下载列表里找到')
-  } catch {
-    store.toast('导出没有完成，请稍后再试')
-  }
-}
 
 type ClaimState = 'claimable' | 'claimed' | 'done' | 'draft'
 
@@ -566,48 +529,19 @@ function replaceMaterial(materialId: string) {
   materialInput.value?.chooseReplace(materialId)
 }
 
-/* ------------------------------------------- 工作台视图标签（推进 / 资料） */
+/* ------------------------------------------- 分区渲染（按页面取用） */
 
 /**
- * 工作台内部两个视图：
- *   - 项目推进：日常推进（建议、任务、问答、证据、里程碑、疑问、活跃度）；
- *   - 项目资料：项目基本信息、材料列表与**当前材料**的理解草稿。
- *
- * 为什么用标签：原来把基本信息表单和全部材料的草稿都塞在 280px 侧栏，
- * 侧栏无限变长、草稿挤在窄栏里读不了。标签让每一屏只承担一类任务，
- * 资料页因此能拿到主体宽度。
- *
- * 两个面板都用 `hidden` 而不是 `v-if`：切换标签不能卸载组件，
- * 否则未保存的表单输入、草稿编辑文字与聊天输入都会被丢掉。
+ * 同一份数据要出现在不同页面：总览、计划、记录、资料、顾问。
+ * 每个页面只取自己那一块，逻辑仍只有这一份实现，不复制状态。
+ * `all` 保留给测试与旧调用方：一次渲染全部区块。
  */
-type WorkbenchTab = 'progress' | 'data'
+type WorkbenchSection = 'overview' | 'plan' | 'records' | 'materials' | 'advisor' | 'all'
 
-const TABS: ReadonlyArray<{ key: WorkbenchTab; label: string }> = [
-  { key: 'progress', label: '项目推进' },
-  { key: 'data', label: '项目资料' },
-]
-
-const activeTab = ref<WorkbenchTab>('progress')
-
-function selectTab(tab: WorkbenchTab): void {
-  activeTab.value = tab
-}
-
-/** 标签页键盘操作：左右方向键循环，Home / End 到首尾（tablist 的标准行为） */
-function onTabKeydown(event: KeyboardEvent, index: number): void {
-  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-  event.preventDefault()
-
-  let next = index
-  if (event.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length
-  if (event.key === 'ArrowRight') next = (index + 1) % TABS.length
-  if (event.key === 'Home') next = 0
-  if (event.key === 'End') next = TABS.length - 1
-
-  const target = TABS[next]
-  if (target === undefined) return
-  activeTab.value = target.key
-  void nextTick(() => document.getElementById(`wb-tab-${target.key}`)?.focus())
+const props = defineProps<{ section?: WorkbenchSection; material?: string }>()
+const section = computed<WorkbenchSection>(() => props.section ?? 'all')
+function show(target: WorkbenchSection): boolean {
+  return section.value === 'all' || section.value === target
 }
 
 /** 当前选中的材料：资料页右栏只展示它的草稿，避免一次展开所有材料的全部条目 */
@@ -615,6 +549,17 @@ const selectedMaterialId = ref('')
 
 const selectedMaterial = computed<Material | null>(
   () => store.materials.find((material) => material.materialId === selectedMaterialId.value) ?? null,
+)
+
+/** 从总览「去确认」跳过来时带上 ?material=，直接打开那一份 */
+watch(
+  () => props.material,
+  (materialId) => {
+    if (typeof materialId !== 'string' || materialId === '') return
+    if (!store.materials.some((material) => material.materialId === materialId)) return
+    selectedMaterialId.value = materialId
+  },
+  { immediate: true },
 )
 
 /** 某一材料的草稿计数（待确认 = 未确认 + 已修改，只有已确认才进 AI 上下文） */
@@ -640,6 +585,55 @@ const dataSummary = computed(() => ({
   legacy: materialRows.value.filter((row) => row.material === null).length,
 }))
 
+/**
+ * 总览的「下一步」：按项目真实状态给一个动作，不调用模型。
+ * AI 的具体建议仍然在顾问页生成，这里只负责把人送到该去的地方。
+ */
+const localNext = computed(() => {
+  const current = project.value
+  if (current === undefined) {
+    return { title: '先建一个项目', detail: '', label: '新建项目', to: '/' }
+  }
+  if (dataSummary.value.materials === 0 && current.evidenceRecords.length === 0) {
+    return {
+      title: '先补一份项目资料',
+      detail: '上传课程手册或数据说明，并填写项目目标；AI 之后的建议会以这些为依据。',
+      label: '去补资料',
+      to: '/materials',
+    }
+  }
+  if (current.tasks.length === 0) {
+    return {
+      title: '让 AI 给出第一步',
+      detail: '项目里还没有任务。获取建议并认领一步，任务就会出现在计划页。',
+      label: '去获取建议',
+      to: '/advisor',
+    }
+  }
+  if (taskCounts.value.doing > 0) {
+    return {
+      title: '记一条工作记录',
+      detail: '有任务在进行中。写下做了什么、发现了什么，下一次建议会据此更新。',
+      label: '去记录',
+      to: '/records',
+    }
+  }
+  return {
+    title: '看看计划里还剩什么',
+    detail: '当前阶段的任务都收尾了，可以确认完成，或继续拆下一步。',
+    label: '打开计划',
+    to: '/plan',
+  }
+})
+
+/** 任务完成度：英雄卡右侧的环，只用真实任务数 */
+const taskTotal = computed(() => project.value?.tasks.length ?? 0)
+const taskDonePct = computed(() => {
+  const total = taskTotal.value
+  if (total === 0) return 0
+  const done = project.value?.tasks.filter((task) => task.status === 'done').length ?? 0
+  return Math.round((done / total) * 100)
+})
 /** 任务计数：推进页摘要与地图入口共用同一份真实数据 */
 const taskCounts = computed(() => {
   const tasks = project.value?.tasks ?? []
@@ -672,14 +666,21 @@ function firstMaterialToConfirm(): Material | null {
   return hit ?? materials[0] ?? null
 }
 
-/** 「去确认」：切到项目资料、选中那条材料，并把材料详情滚进视野 */
+/** 跳到本页的材料区；减少动态效果时不做平滑滚动 */
+function scrollToMaterials(): void {
+  const target = document.getElementById('materials-section')
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+}
+
+/** 「去确认」：切到资料页，并带上要打开的那份材料 */
 async function goConfirmMaterials(): Promise<void> {
   const target = firstMaterialToConfirm()
-  activeTab.value = 'data'
   if (target !== null) selectedMaterialId.value = target.materialId
-  await nextTick()
-  const detail = document.getElementById('wb-data-detail')
-  detail?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  await router.push({
+    path: '/materials',
+    query: target === null ? {} : { material: target.materialId },
+  })
 }
 
 /**
@@ -1112,326 +1113,145 @@ watch(
 )
 </script>
 
+
 <template>
-  <CloudProjectWorkbench v-if="platform.isCloudSource" />
+  <div v-if="project" class="wb">
+    <!-- ============================================================ 总览 -->
+    <div v-if="show('overview')" class="stack loose">
+      <section class="card next-card" data-glow>
+        <div class="card-b hero-body">
+          <div class="hero-copy">
+            <p class="next-kicker">下一步</p>
+            <h2 class="next-title">{{ localNext.title }}</h2>
+            <p v-if="localNext.detail" class="next-detail">{{ localNext.detail }}</p>
+            <div class="form-actions">
+              <button class="btn primary lg" type="button" @click="router.push(localNext.to)">
+                {{ localNext.label }}
+              </button>
+            </div>
+          </div>
 
-  <template v-else>
-  <!-- 空状态：创建项目 -->
-  <ProjectCreate v-if="store.creating || !project" />
-
-  <!-- 项目工作台 -->
-  <div v-else>
-    <!-- 共用头部：当前项目与切换入口在两个标签页都可见，避免切了标签不知道在操作哪个项目 -->
-    <div class="card wb-head">
-      <div class="wb-head-top">
-        <div class="wb-head-project">
-          <label class="wb-proj-label" for="wb-project-select">当前项目</label>
-          <select
-            id="wb-project-select"
-            class="proj-select"
-            :value="project.projectId"
-            @change="onSelectProject(($event.target as HTMLSelectElement).value)"
+          <div
+            v-if="taskTotal > 0"
+            class="hero-ring"
+            :style="{ '--pct': `${taskDonePct}%` }"
+            role="img"
+            :aria-label="`任务完成 ${taskDonePct}%`"
           >
-            <option v-for="item in store.projects" :key="item.projectId" :value="item.projectId">
-              {{ item.name }}
-            </option>
-          </select>
-          <div class="wb-proj-meta">{{ project.group }} · {{ project.members }} · {{ project.updated }}</div>
-        </div>
-        <div class="wb-head-actions">
-          <button class="btn" type="button" @click="store.showCreate()">＋ 新建项目</button>
-          <button class="btn" type="button" @click="router.push('/map')">查看项目地图</button>
-          <button class="btn" type="button" @click="downloadLocalProjectJson">下载项目 JSON</button>
-        </div>
-      </div>
-
-      <div class="wb-tabs" role="tablist" aria-label="工作台视图">
-        <button
-          v-for="(tab, index) in TABS"
-          :id="`wb-tab-${tab.key}`"
-          :key="tab.key"
-          class="wb-tab"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.key"
-          :aria-controls="`wb-panel-${tab.key}`"
-          :tabindex="activeTab === tab.key ? 0 : -1"
-          @click="selectTab(tab.key)"
-          @keydown="onTabKeydown($event, index)"
-        >
-          {{ tab.label }}
-          <span v-if="tab.key === 'data' && dataSummary.pending > 0" class="tag wb-tab-badge">
-            待确认 {{ dataSummary.pending }}
-          </span>
-        </button>
-      </div>
-    </div>
-
-    <!-- ======================================================= 项目推进 -->
-    <section
-      id="wb-panel-progress"
-      class="wb-panel"
-      role="tabpanel"
-      aria-labelledby="wb-tab-progress"
-      :hidden="activeTab !== 'progress'"
-    >
-    <!-- 流程条：没有里程碑时给真实空状态 -->
-    <div class="card">
-      <div class="card-b" style="padding:10px 14px 4px;">
-        <div v-if="flowNodes.length" class="flow">
-          <template v-for="(node, index) in flowNodes" :key="index">
-            <div class="flow-node" :class="node.s">
-              <div class="fn-t">{{ node.label }} {{ node.t }}</div>
-              <div class="fn-s">{{ node.sub }}</div>
+            <div class="hero-ring-text">
+              <b class="mono-num">{{ taskDonePct }}%</b>
+              <span>任务完成</span>
             </div>
-            <div v-if="index < flowNodes.length - 1" class="flow-arrow">→</div>
-          </template>
+          </div>
         </div>
-        <div v-else class="empty" style="padding:2px 0 6px;">
+      </section>
+
+      <section class="ghost-panel">
+        <div class="ghost-head">
+          <h2>项目进度</h2>
+          <span class="meta mono-num">{{ taskCounts.doing }} 个进行中 · {{ taskCounts.done }} 个已完成</span>
+        </div>
+        <div v-if="flowNodes.length" class="chain">
+          <div v-for="(node, index) in flowNodes" :key="index + ':' + node.t" class="chain-node" :class="node.s">
+            <b>{{ node.t }}</b>
+            <span class="cn-state">{{ node.sub }}</span>
+            <div v-if="node.s === 'cur'" class="chain-bar"><i :style="{ width: `${node.p}%` }"></i></div>
+          </div>
+        </div>
+        <p v-else class="empty">
           这个项目还没有阶段。填写项目基本信息、上传材料或提交第一条进展后，AI 会给出阶段划分。
+        </p>
+      </section>
+
+      <section class="card">
+        <div class="card-h">资料与任务</div>
+        <div class="card-b">
+          <dl class="stat-list">
+            <div class="stat-row">
+              <dt>资料</dt>
+              <dd>
+                <span class="mono-num">材料 {{ dataSummary.materials }} 份 · 待确认 {{ dataSummary.pending }} 条</span>
+                <button v-if="dataSummary.pending > 0" class="btn sm" type="button" @click="goConfirmMaterials">
+                  去确认
+                </button>
+              </dd>
+            </div>
+            <div class="stat-row">
+              <dt>任务</dt>
+              <dd><span class="mono-num">进行中 {{ taskCounts.doing }} · 已完成 {{ taskCounts.done }}</span></dd>
+            </div>
+            <div class="stat-row">
+              <dt>记录</dt>
+              <dd><span class="mono-num">{{ project.evidenceRecords.length }} 条工作记录</span></dd>
+            </div>
+          </dl>
+          <p v-if="dataSummary.legacy > 0" class="field-hint">
+            另有 {{ dataSummary.legacy }} 条历史材料只登记了文件名，正文还没有读取。
+          </p>
+          <div class="form-actions">
+            <button class="btn" type="button" @click="router.push('/materials')">查看项目资料</button>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
 
-    <div class="stu-grid">
-      <!-- ---------------------------------------------------------- 左栏 -->
-      <div>
-        <!-- 侧栏只放简明信息与入口：完整表单与材料草稿在「项目资料」标签页 -->
-        <div class="card" style="margin-bottom:14px;">
-          <div class="card-h">
-            项目状态
-            <span class="tag" style="background:#E6F1FB;color:#185FA5;border:1px solid #B5D4F4;">
-              {{ dataSummary.materials }} 份材料
+    <!-- ============================================================ 计划 -->
+    <div v-if="show('plan')" class="stack">
+      <section class="card">
+        <div class="card-h">
+          阶段
+          <span class="spacer"></span>
+          <span class="meta mono-num">{{ project.ms.length }} 个</span>
+        </div>
+        <div class="card-b">
+          <template v-if="project.ms.length">
+            <div v-for="(m, i) in project.ms" :key="i + ':' + m.t" class="row">
+              <div :class="badge(m, i).cls">{{ badge(m, i).text }}</div>
+              <div class="row-main">
+                <div class="row-title">{{ m.t }}</div>
+                <div class="row-meta">{{ m.sub }}</div>
+                <div v-if="m.s === 'cur'" class="chain-bar"><i :style="{ width: `${m.p}%` }"></i></div>
+              </div>
+            </div>
+          </template>
+          <p v-else class="empty">
+            这个项目还没有阶段。上传材料、写下项目目标或提交第一条进展后，AI 会给出阶段划分。
+          </p>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          任务
+          <span class="spacer"></span>
+          <span class="meta mono-num">{{ taskCounts.todo }} 个待开始</span>
+        </div>
+        <div class="card-b">
+          <div v-for="task in project.tasks" :key="task.id" class="row">
+            <div class="row-main">
+              <div class="row-title">{{ task.title }}</div>
+              <div v-if="task.doneCriteria" class="row-text">完成标准：{{ task.doneCriteria }}</div>
+            </div>
+            <span class="state" :class="task.status === 'done' ? 'done' : task.status === 'doing' ? 'doing' : 'todo'">
+              <i aria-hidden="true"></i>{{ taskStatusText(task.status) }}
             </span>
           </div>
-          <div class="card-b">
-            <dl class="stat-list">
-              <div class="stat-row">
-                <dt>资料</dt>
-                <dd>材料 {{ dataSummary.materials }} 份 · 待确认 {{ dataSummary.pending }} 条</dd>
-              </div>
-              <div class="stat-row">
-                <dt>任务</dt>
-                <dd>进行中 {{ taskCounts.doing }} · 已完成 {{ taskCounts.done }}</dd>
-              </div>
-              <div class="stat-row">
-                <dt>工作记录</dt>
-                <dd>{{ project.evidenceRecords.length }} 条</dd>
-              </div>
-            </dl>
-            <p v-if="dataSummary.legacy > 0" class="stat-note">
-              另有 {{ dataSummary.legacy }} 条历史材料只登记了文件名，正文还没有读取。
-            </p>
-            <div class="stat-actions">
-              <button
-                v-if="dataSummary.pending > 0"
-                class="btn primary"
-                type="button"
-                @click="goConfirmMaterials"
-              >
-                去确认（{{ dataSummary.pending }} 条）
-              </button>
-              <button class="btn" type="button" @click="selectTab('data')">查看项目资料</button>
-            </div>
+          <p v-if="!project.tasks.length" class="empty">
+            还没有任务。到「顾问」里获取下一步建议，认领一步后任务会出现在这里。
+          </p>
+          <div v-if="!project.tasks.length" class="form-actions">
+            <button class="btn primary" type="button" @click="router.push('/advisor')">去获取建议</button>
           </div>
         </div>
+      </section>
+    </div>
 
-                <div class="card" style="margin-bottom:14px;">
-          <div class="card-h">阶段进度</div>
-          <div class="card-b">
-            <template v-if="project.ms.length">
-              <div v-for="(m, i) in project.ms" :key="i" class="milestone">
-                <div :class="badge(m, i).cls">{{ badge(m, i).text }}</div>
-                <div style="flex:1">
-                  <div class="ms-name">{{ m.t }}</div>
-                  <div class="ms-sub">{{ m.sub }}</div>
-                  <div v-if="m.s === 'cur'" class="ms-bar"><i :style="`width:${m.p}%`"></i></div>
-                </div>
-              </div>
-            </template>
-            <div v-else class="empty" style="padding:4px 0;">
-              这个项目还没有阶段。上传材料、写下项目目标或提交第一条进展后，
-              AI 会给出阶段划分。
-            </div>
-          </div>
-        </div>
-
-        <div class="card" style="margin-bottom:14px;">
-          <div class="card-h">近 4 周活跃度</div>
-          <div class="card-b" style="padding:8px;">
-            <div class="week-bars">
-              <div v-for="(bar, i) in weekBars" :key="i" class="wb" :class="{ hot: bar.hot }">
-                <b>{{ bar.value }}</b>
-                <i :style="`height:${bar.height}px`"></i>
-                <span>{{ bar.label }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-h">
-            未解决的疑问
-            <span
-              class="tag"
-              style="background:#FAEEDA;color:#854F0B;border:1px solid #FAC775;"
-            >{{ openDoubts.length }}</span>
-          </div>
-          <div class="card-b" style="padding-top:6px;">
-            <div v-for="d in openDoubts" :key="d.doubtId" class="doubt">
-              {{ d.text }}
-              <button
-                class="btn"
-                style="margin-top:6px;padding:3px 10px;font-size:11.5px;"
-                @click="resolveDoubtById(d.doubtId)"
-              >
-                标记已解决
-              </button>
-            </div>
-            <div v-if="!openDoubts.length" class="empty">
-              暂无疑问。推进中产生的不确定会记录在这里。
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- ---------------------------------------------------------- 中栏 -->
-      <div>
-        <!-- 建议区：六种状态与文案见 docs/contracts.md 5.3，请求只经过 store -->
-        <div class="card" style="margin-bottom:14px;">
-          <div class="card-h">
-            AI 下一步建议
-            <span class="tag" style="background:#E6F1FB;color:#185FA5;border:1px solid #B5D4F4;">
-              {{ statusTag }}
-            </span>
-          </div>
-          <div class="card-b">
-            <AiStatus
-              :tone="aiTone"
-              :tag="statusTag"
-              :message="statusLine"
-              :action-label="requestLabel"
-              :busy="isRequesting || isBlankProject"
-              @retry="requestSuggestions"
-            />
-
-            <span v-if="retryAfterText" class="hint">{{ retryAfterText }}</span>
-
-            <RecommendationList :items="suggestionViews" @claim="claimSuggestion" />
-
-            <div
-              v-if="!suggestionViews.length && !isRequesting && store.aiStatus !== 'error'"
-              class="empty"
-              style="padding:4px 0 0;"
-            >
-              {{ store.aiStatus === 'idle' ? '点上方按钮开始。' : '这次没有生成建议，可以点上方按钮重新获取。' }}
-            </div>
-          </div>
-        </div>
-
-        <!-- AI 项目顾问：显示真实任务与真实状态，认领与提问都按 taskId -->
-        <div class="card advisor-steps" style="margin-bottom:14px;">
-          <div class="card-h">
-            AI 项目顾问
-            <span class="tag" style="background:#EEEDFE;color:#3C3489;border:1px solid #CECBF6;">
-              基于项目状态与已确认材料
-            </span>
-          </div>
-          <div class="card-b">
-            <div class="ai-banner">{{ project.banner }}</div>
-
-            <div v-for="(step, i) in project.steps" :key="step.taskId ?? i" class="step-card">
-              <div class="sc-top">
-                <div class="sc-no">{{ i + 1 }}</div>
-                <div class="sc-title">{{ step.t }}</div>
-                <span
-                  class="tag sc-owner"
-                  style="background:#E6F1FB;color:#185FA5;border:1px solid #B5D4F4;"
-                >{{ taskStatusText(step.status) }}</span>
-              </div>
-              <div v-if="step.why" class="sc-why"><b>为什么现在做：</b>{{ step.why }}</div>
-              <div v-if="step.done" class="advisor-done"><b>完成标准：</b>{{ step.done }}</div>
-              <div class="sc-actions">
-                <button
-                  class="btn primary"
-                  :disabled="step.status === 'doing' || step.status === 'done'"
-                  @click="claimStep(step)"
-                >
-                  {{ stepClaimLabel(step) }}
-                </button>
-                <button class="btn" @click="askStep(step)">就此提问</button>
-                <button class="btn" @click="router.push('/papers')">相关论文</button>
-              </div>
-            </div>
-
-            <div v-if="!project.steps.length" class="empty" style="padding:4px 0 0;">
-              还没有任务。获取「AI 下一步建议」并认领一步之后，这里会显示正在推进的任务与真实状态。
-            </div>
-          </div>
-        </div>
-
-        <!-- 项目地图入口：地图本身在独立页面，工作台不再重复画一遍 -->
-        <div class="card" style="margin-bottom:14px;">
-          <div class="card-h">项目地图</div>
-          <div class="card-b">
-            <p class="map-entry">
-              项目的阶段、任务状态与材料要点进度都摊在独立的项目地图页上。
-            </p>
-            <button class="btn primary" @click="router.push('/map')">查看项目地图</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-h">
-            向顾问提问
-            <span class="tag" style="background:#f1efe8;color:#5f5e5a;border:1px solid #d3d1c7;">
-              答疑模式 · 给提示不给答案
-            </span>
-          </div>
-          <div class="card-b">
-            <p class="chat-hint">AI 会结合当前项目的任务、工作记录、疑问和历史对话回答，并标明回答来源。</p>
-
-            <div ref="chatLog" class="chat-log">
-              <div v-for="(msg, i) in project.chat" :key="i" class="msg" :class="{ me: msg.me }">
-                <div>
-                  <div class="who" :style="msg.me ? 'text-align:right;' : ''">
-                    {{ msg.who }}
-                    <span v-if="chatSourceText(msg)" class="chat-source">{{ chatSourceText(msg) }}</span>
-                  </div>
-                  <div class="bubble">{{ msg.text }}</div>
-                  <p v-if="chatCitationsText(msg)" class="chat-citations">{{ chatCitationsText(msg) }}</p>
-                </div>
-              </div>
-              <p v-if="!project.chat.length" class="empty" style="padding-left:0;">
-                还没有提问。描述你卡住的问题，顾问会结合项目状态回答。
-              </p>
-            </div>
-
-            <p v-if="store.chatLoading" class="chat-status">正在等顾问回答…</p>
-            <div v-if="store.chatError" class="chat-error" role="alert">
-              <span>{{ store.chatError }}</span>
-              <button class="btn" type="button" @click="retryChat">再问一次</button>
-            </div>
-
-            <div class="chat-input">
-              <input
-                v-model="chatText"
-                :maxlength="MAX_ADVISOR_CHAT_QUESTION_LENGTH"
-                placeholder="描述你卡住的问题，顾问会结合项目状态回答…"
-                @keydown.enter="submitChat"
-              />
-              <button class="btn primary" :disabled="store.chatLoading" @click="submitChat">发送</button>
-            </div>
-            <p v-if="chatTooLong" class="chat-error">问题不能超过 2000 字，请精简后再问。</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- ---------------------------------------------------------- 右栏 -->
-      <div>
-        <div class="card" style="margin-bottom:14px;">
+    <!-- ============================================================ 记录 -->
+    <div v-if="show('records')" class="grid-main-side">
+      <div class="stack">
+        <section class="card">
           <div class="card-h">提交工作记录</div>
-          <div class="card-b evi-form">
+          <div class="card-b">
             <EvidenceForm
               ref="evidenceForm"
               :tasks="project.tasks"
@@ -1439,66 +1259,92 @@ watch(
               :submitting="submitting"
               @submit="onSubmitEvidence"
             />
-
-            <!-- 契约 5.2：证据保存结果与建议结果同时可见 -->
-            <div v-if="lastSavedAt" class="evidence-save-status">
-              ✓ 工作记录已保存（{{ lastSavedAt }}）；建议失败也不会丢失
-              <template v-if="adviceNote"><br />{{ adviceNote }}</template>
-              <template v-if="store.aiStatus === 'error' || store.aiStatus === 'local-rule'">
-                <br />可以在「AI 下一步建议」处重试。
-              </template>
-              <template v-if="retryAfterText"><br />{{ retryAfterText }}</template>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-h">最近工作记录</div>
-          <div class="card-b" style="padding-top:8px;">
-            <div class="tl">
-              <div v-for="(item, i) in recentEvidence" :key="i" class="tl-item">
-                <div class="tl-time">{{ item.time }}</div>
-                <div class="tl-text">{{ item.text }}</div>
-                <div class="tl-who">{{ item.who }}</div>
-              </div>
-              <div v-if="!recentEvidence.length" class="empty" style="padding-left:0;">
-                还没有工作记录。完成第一步后，记得回来提交——AI 会根据你的工作记录更新项目状态，再给出下一步建议。
+            <div v-if="lastSavedAt" class="notice notice-ok save-status evidence-save-status">
+              <div class="notice-text">
+                工作记录已保存（{{ lastSavedAt }}）；建议失败也不会丢失
+                <template v-if="adviceNote"><br />{{ adviceNote }}</template>
+                <template v-if="retryAfterText"><br />{{ retryAfterText }}</template>
               </div>
             </div>
           </div>
-        </div>
-      </div>
-      </div>
-    </section>
+        </section>
 
-    <!-- ======================================================= 项目资料 -->
-    <section
-      id="wb-panel-data"
-      class="wb-panel"
-      role="tabpanel"
-      aria-labelledby="wb-tab-data"
-      :hidden="activeTab !== 'data'"
-    >
-      <!-- 项目基本信息：用主体宽度的宽表单，不再挤在窄侧栏 -->
-      <div class="card" style="margin-bottom:14px;">
-        <div class="card-h">
-          项目基本信息（目标 / 预期结果 / 成员 / 研究周期）
-          <span class="tag" style="background:#f1efe8;color:#5f5e5a;border:1px solid #d3d1c7;">
-            保存后会随建议一起交给 AI
-          </span>
-        </div>
+        <section class="card">
+          <div class="card-h">近 4 周活跃度</div>
+          <div class="card-b tight">
+            <div v-if="hasWeekly" class="week-bars">
+              <div v-for="(bar, i) in weekBars" :key="i + ':' + bar.label" class="wb-col" :class="{ hot: bar.hot }">
+                <b class="mono-num">{{ bar.value }}</b>
+                <i :style="{ height: `${bar.height}px` }"></i>
+                <span>{{ bar.label }}</span>
+              </div>
+            </div>
+            <p v-else class="empty">这四周还没有工作记录。</p>
+          </div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-h">最近工作记录</div>
         <div class="card-b">
-          <ProjectProfileForm layout="wide" />
+          <div class="timeline">
+            <div v-for="(item, i) in recentEvidence" :key="i + ':' + item.time + ':' + item.text" class="tl-item">
+              <div class="tl-time">{{ item.time }}</div>
+              <div class="tl-text">{{ item.text }}</div>
+              <div class="tl-who">{{ item.who }}</div>
+            </div>
+          </div>
+          <p v-if="!recentEvidence.length" class="empty">
+            还没有工作记录。完成第一步后回来记一条，AI 会按这些记录更新项目状态。
+          </p>
         </div>
+      </section>
+    </div>
+
+    <!-- ============================================================ 资料 -->
+    <div v-if="show('materials')" class="stack">
+      <div class="grid-main-side">
+        <section class="card form-card">
+          <div class="card-h">
+            项目基本信息
+            <span class="spacer"></span>
+            <span class="meta">保存后会随建议一起交给 AI</span>
+          </div>
+          <div class="card-b">
+            <ProjectProfileForm layout="wide" />
+          </div>
+        </section>
+
+        <aside class="card side-sticky">
+          <div class="card-h">这些信息怎么用</div>
+          <div class="card-b">
+            <ul class="use-list">
+              <li>项目目标与预期产出决定建议的方向，写清「要解决什么」比写「要做什么」有用。</li>
+              <li>成员与研究周期影响分工提示，不确定的可以留空，之后再补。</li>
+              <li>只有你逐条确认过的材料要点，才会进入 AI 的依据。</li>
+            </ul>
+            <div class="divider"></div>
+            <dl class="stat-mini">
+              <div><dt>材料</dt><dd class="mono-num">{{ dataSummary.materials }} 份</dd></div>
+              <div><dt>待确认</dt><dd class="mono-num">{{ dataSummary.pending }} 条</dd></div>
+            </dl>
+            <div class="form-actions">
+              <button v-if="dataSummary.pending > 0" class="btn primary sm" type="button" @click="goConfirmMaterials">
+                去确认要点
+              </button>
+              <button class="btn sm" type="button" @click="scrollToMaterials">
+                看材料与要点（{{ dataSummary.materials }} 份）
+              </button>
+            </div>
+          </div>
+        </aside>
       </div>
 
-      <!-- 材料：左边选材料，右边只显示当前这份材料的解析、草稿与来源 -->
-      <div class="card">
+      <section id="materials-section" class="card">
         <div class="card-h">
           材料
-          <span class="tag" style="background:#EEEDFE;color:#3C3489;border:1px solid #CECBF6;">
-            本轮支持 MD / TXT
-          </span>
+          <span class="spacer"></span>
+          <span class="tag">支持 MD / TXT</span>
         </div>
         <div class="card-b data-grid">
           <div class="data-list">
@@ -1524,14 +1370,11 @@ watch(
                   <span class="mat-pick-flags">
                     <span
                       v-if="row.material !== null && draftCountsOf(row.material.materialId).pending > 0"
-                      class="tag mat-pick-pending"
+                      class="tag warn"
                     >
                       待确认 {{ draftCountsOf(row.material.materialId).pending }}
                     </span>
-                    <span
-                      v-else-if="row.material !== null"
-                      class="tag mat-pick-ok"
-                    >
+                    <span v-else-if="row.material !== null" class="tag ok">
                       已确认 {{ draftCountsOf(row.material.materialId).confirmed }}
                     </span>
                     <span v-else class="tag">正文未读取</span>
@@ -1540,7 +1383,7 @@ watch(
               </li>
             </ul>
 
-            <p v-if="!materialRows.length" class="empty" style="padding:2px 0 8px;">
+            <p v-if="!materialRows.length" class="empty">
               还没有材料。上传一份 MD 或 TXT 文件后，系统会拆成片段并生成待确认的材料要点。
             </p>
 
@@ -1570,12 +1413,7 @@ watch(
                   <template v-if="selectedRowText !== ''"> · {{ selectedRowText }}</template>
                 </span>
                 <div class="data-detail-actions">
-                  <button
-                    class="btn"
-                    type="button"
-                    :disabled="materialBusy"
-                    @click="replaceMaterial(selectedMaterial.materialId)"
-                  >
+                  <button class="btn sm" type="button" :disabled="materialBusy" @click="replaceMaterial(selectedMaterial.materialId)">
                     重新上传
                   </button>
                 </div>
@@ -1587,7 +1425,6 @@ watch(
                 :notice="selectedDraft.state.notice"
                 :loading="selectedDraft.state.phase === 'loading'"
                 :error-text="selectedDraft.state.errorText"
-                :confirming="selectedDraft.state.phase === 'loading'"
                 :has-material="true"
                 :can-generate="selectedDraft.canGenerate"
                 :current-material-version="selectedMaterial.version"
@@ -1603,440 +1440,359 @@ watch(
               />
             </template>
             <p v-else-if="materialRows.length > 0" class="empty">
-            这些历史条目只登记了文件名，正文没有被读取，也没有材料要点；重新上传一份 MD / TXT
-            才能生成材料要点。
+              这些历史条目只登记了文件名，正文没有被读取，也没有材料要点；重新上传一份 MD / TXT
+              才能生成材料要点。
             </p>
             <p v-else class="empty">
               左边还没有可显示的材料。上传一份 MD 或 TXT 文件后，这里会显示这份材料的状态、材料要点与来源。
             </p>
           </div>
         </div>
+      </section>
+    </div>
+
+    <!-- ============================================================ 顾问 -->
+    <div v-if="show('advisor')" class="stack">
+      <div class="grid-main-side">
+        <section class="card">
+          <div class="card-h">
+            AI 下一步建议
+            <span class="spacer"></span>
+            <span class="tag" :class="aiTone === 'model' ? 'accent' : aiTone === 'error' ? 'danger' : ''">{{ statusTag }}</span>
+          </div>
+          <div class="card-b">
+            <AiStatus
+              :tone="aiTone"
+              :tag="statusTag"
+              :message="statusLine"
+              :action-label="requestLabel"
+              :busy="isRequesting || isBlankProject"
+              @retry="requestSuggestions"
+            />
+            <span v-if="retryAfterText" class="hint">{{ retryAfterText }}</span>
+
+            <RecommendationList :items="suggestionViews" @claim="claimSuggestion" />
+
+            <p v-if="!suggestionViews.length && !isRequesting && store.aiStatus !== 'error' && store.aiStatus !== 'idle'" class="empty">
+              这次没有生成建议，可以点上方按钮重新获取。
+            </p>
+          </div>
+        </section>
+
+        <section class="card side-sticky">
+          <div class="card-h">
+            未解决的疑问
+            <span class="spacer"></span>
+            <span class="tag" :class="openDoubts.length ? 'warn' : ''">{{ openDoubts.length }}</span>
+          </div>
+          <div class="card-b">
+            <div v-for="d in openDoubts" :key="d.doubtId" class="doubt">
+              <p>{{ d.text }}</p>
+              <button class="btn sm" @click="resolveDoubtById(d.doubtId)">标记已解决</button>
+            </div>
+            <p v-if="!openDoubts.length" class="empty">暂无疑问。推进中产生的不确定会记录在这里。</p>
+          </div>
+        </section>
       </div>
-    </section>
+
+      <section class="card advisor-steps">
+        <div class="card-h">
+          AI 项目顾问
+          <span class="spacer"></span>
+          <span class="tag">基于项目状态与已确认材料</span>
+        </div>
+        <div class="card-b">
+          <p class="advisor-note">{{ project.banner }}</p>
+
+          <article v-for="(step, i) in project.steps" :key="step.taskId ?? i" class="step-card">
+            <div class="sc-top">
+              <span class="sc-no" aria-hidden="true">{{ i + 1 }}</span>
+              <h3 class="sc-title">{{ step.t }}</h3>
+            </div>
+            <p v-if="step.why" class="sc-why"><b>为什么现在做：</b>{{ step.why }}</p>
+            <p v-if="step.done" class="sc-done"><b>完成标准：</b>{{ step.done }}</p>
+            <div class="sc-actions">
+              <span class="state sc-state" :class="step.status === 'done' ? 'done' : step.status === 'doing' ? 'doing' : 'todo'">
+                <i aria-hidden="true"></i>{{ taskStatusText(step.status) }}
+              </span>
+              <button class="btn primary sm" :disabled="step.status === 'doing' || step.status === 'done'" @click="claimStep(step)">
+                {{ stepClaimLabel(step) }}
+              </button>
+              <button class="btn sm" @click="askStep(step)">就此提问</button>
+              <button class="btn sm" @click="router.push('/papers')">相关论文</button>
+            </div>
+          </article>
+
+          <p v-if="!project.steps.length" class="empty">
+            还没有任务。获取「AI 下一步建议」并认领一步之后，这里会显示正在推进的任务与真实状态。
+          </p>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          向顾问提问
+          <span class="spacer"></span>
+          <span class="tag">给提示不给答案</span>
+        </div>
+        <div class="card-b">
+          <p class="chat-hint">AI 会结合当前项目的任务、工作记录、疑问和历史对话回答，并标明回答来源。</p>
+          <div ref="chatLog" class="chat-log">
+            <div v-for="(msg, i) in project.chat" :key="i + ':' + msg.who + ':' + msg.text" class="msg" :class="{ me: msg.me }">
+              <div class="msg-in">
+                <div class="who" :style="msg.me ? 'text-align:right;' : ''">
+                  {{ msg.who }}
+                  <span v-if="chatSourceText(msg)" class="chat-source">{{ chatSourceText(msg) }}</span>
+                </div>
+                <div class="bubble">{{ msg.text }}</div>
+                <p v-if="chatCitationsText(msg)" class="chat-citations">{{ chatCitationsText(msg) }}</p>
+              </div>
+            </div>
+            <p v-if="!project.chat.length" class="empty">
+              还没有提问。描述你卡住的问题，顾问会结合项目状态回答。
+            </p>
+          </div>
+
+          <p v-if="store.chatLoading" class="chat-status">正在等顾问回答…</p>
+          <div v-if="store.chatError" class="notice notice-warn chat-error" role="alert">
+            <div class="notice-text">{{ store.chatError }}</div>
+            <button class="btn sm" type="button" @click="retryChat">再问一次</button>
+          </div>
+
+          <div class="chat-input">
+            <input
+              v-model="chatText"
+              :maxlength="MAX_ADVISOR_CHAT_QUESTION_LENGTH"
+              placeholder="描述你卡住的问题…"
+              aria-label="向顾问提问"
+              @keydown.enter="submitChat"
+            />
+            <button class="btn primary" :disabled="store.chatLoading" @click="submitChat">发送</button>
+          </div>
+          <p v-if="chatTooLong" class="field-error">问题不能超过 2000 字，请精简后再问。</p>
+        </div>
+      </section>
+    </div>
   </div>
-  </template>
+  <div v-else class="empty">还没有项目。先到总览创建一个。</div>
 </template>
 
 <style scoped>
-/* 只补新增区块的样式，其余沿用全局 platform.css 与设计稿配色 */
-.mat-row {
-  border-bottom: 1px dashed #efeee9;
-  padding: 8px 0;
+.wb { display: block; }
+
+/* 总览首块：一个动作，一段理由 */
+.next-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+.next-card::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: var(--accent);
+  opacity: .55;
+}
+.next-card .card-b { padding: 30px 32px 32px; position: relative; z-index: 1; }
+.hero-body { display: flex; align-items: center; justify-content: space-between; gap: 32px; }
+.hero-copy { min-width: 0; }
+.hero-ring {
+  position: relative; width: 128px; height: 128px; flex: none;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) var(--pct, 0%), rgba(20,83,154,.12) 0);
+}
+.hero-ring::after {
+  content: ""; position: absolute; inset: 9px; border-radius: 50%;
+  background: var(--surface);
+}
+.hero-ring-text {
+  position: absolute; inset: 0; z-index: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.hero-ring-text b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--accent-deep); }
+.hero-ring-text span { font-size: 12px; color: var(--ink-3); }
+@media (max-width: 720px) {
+  .hero-ring { display: none; }
+}
+.next-kicker {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12.5px; color: var(--accent); margin-bottom: 10px;
+  letter-spacing: .02em;
+}
+.next-kicker::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 10px rgba(20,83,154,.35);
+}
+.next-title { font-size: var(--fs-display); letter-spacing: -0.015em; line-height: 1.35; }
+.next-detail { margin-top: 10px; font-size: var(--fs-list); color: var(--ink-2); line-height: 1.75; max-width: 640px; }
+
+/* 项目进度：不套卡片，直接落在页面底色上，减少一层"卡片墙" */
+.ghost-panel { padding: 2px 2px 0; }
+.ghost-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 16px; margin-bottom: 12px;
+}
+.ghost-head h2 { font-size: 17px; }
+.ghost-panel .chain {
+  background: var(--surface);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-sheet);
+  overflow: hidden;
 }
 
-.mat-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.mat-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  font-size: 11.5px;
-  color: #888780;
-  margin-top: 4px;
-}
-
-.mat-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-
-.mat-actions .btn {
-  padding: 4px 10px;
-  font-size: 11.5px;
-}
-
-.mat-hint {
-  font-size: 11.5px;
-  color: #854f0b;
-  line-height: 1.6;
-}
-
-.mat-row .is-ok {
-  background: #e1f5ee;
-  color: #0f6e56;
-  border: 1px solid #9fe1cb;
-}
-
-.mat-row .is-wait {
-  background: #faeeda;
-  color: #854f0b;
-  border: 1px solid #fac775;
-}
-
-.mat-roadmap {
-  margin-top: 10px;
-  font-size: 11px;
-  color: #888780;
-  line-height: 1.6;
-}
-
-.advisor-done {
-  font-size: 12px;
-  color: #0f6e56;
-  margin-top: 8px;
-}
-
-.map-entry {
-  font-size: 12.5px;
-  color: #5f5e5a;
-  line-height: 1.7;
-  margin-bottom: 10px;
-}
-
-.chat-hint {
-  font-size: 11.5px;
-  color: #888780;
-  line-height: 1.6;
-  margin-bottom: 6px;
-}
-
-.chat-source {
-  margin-left: 6px;
-  font-size: 10.5px;
-  color: #185fa5;
-}
-
-.chat-citations {
-  margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.6;
-  color: #5f5e5a;
-}
-
-.chat-status {
-  margin-top: 6px;
-  font-size: 11.5px;
-  color: #0c447c;
-}
-
-.chat-error {
-  margin-top: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: #faeeda;
-  border: 1px solid #fac775;
-  color: #854f0b;
-  font-size: 11.5px;
-  line-height: 1.6;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: flex-start;
-}
-
-.evidence-save-status {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #e1f5ee;
-  border: 1px solid #9fe1cb;
-  color: #0f6e56;
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-.draft-note {
-  margin-top: 10px;
-  font-size: 11px;
-  color: #888780;
-  line-height: 1.6;
-}
-
-.hint {
-  font-size: 11.5px;
-  color: #888780;
-  align-self: center;
-}
-
-/* ============================================================================
-   工作台视图：共用头部 + 两个标签面板
-   ----------------------------------------------------------------------------
-   层次仍然只靠底色差、发丝线与字号阶梯（见 DESIGN.md），不引入新的颜色体系。
-   ========================================================================== */
-
-.wb-head {
-  margin-bottom: 14px;
-}
-
-.wb-head-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 16px 10px;
-}
-
-.wb-head-project {
-  min-width: 0;
-  flex: 1;
-}
-
-.wb-proj-label {
-  display: block;
-  font-size: 11px;
-  color: #888780;
-  margin-bottom: 5px;
-}
-
-.wb-head-project .proj-select {
-  max-width: 420px;
-  margin-bottom: 6px;
-}
-
-.wb-proj-meta {
-  font-size: 12px;
-  color: #888780;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.wb-head-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-
-.wb-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 0 8px;
-  border-top: 1px solid #efeee9;
-}
-
-.wb-tab {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: none;
-  background: none;
-  padding: 11px 16px;
-  font-size: 13.5px;
-  color: #5f5e5a;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-}
-
-.wb-tab:hover {
-  color: #185fa5;
-}
-
-.wb-tab[aria-selected='true'] {
-  color: #185fa5;
-  font-weight: 600;
-  border-bottom-color: #185fa5;
-}
-
-.wb-tab:focus-visible {
-  outline: 2px solid #378add;
-  outline-offset: -2px;
-  border-radius: 6px;
-}
-
-.wb-tab-badge {
-  background: #faeeda;
-  color: #854f0b;
-  border: 1px solid #fac775;
-}
-
-/* hidden 属性可能被元素自身的 display 覆盖，这里显式兜住 */
-.wb-panel[hidden] {
-  display: none;
-}
-
-/* ------------------------------------------------------------- 侧栏摘要 */
-
-.stat-list {
-  margin: 0 0 10px;
-}
-
+/* 总览 · 资料与任务摘要 */
+.stat-list { display: grid; gap: 0; }
 .stat-row {
-  display: flex;
-  gap: 10px;
-  padding: 5px 0;
-  border-bottom: 1px dashed #efeee9;
-  font-size: 12.5px;
-  line-height: 1.55;
+  display: flex; align-items: center; gap: 16px;
+  padding: 11px 0; border-top: 1px solid var(--line-soft);
 }
+.stat-row:first-child { border-top: 0; padding-top: 0; }
+.stat-row dt { width: 44px; flex: none; font-size: 13.5px; color: var(--ink-4); }
+.stat-row dd { flex: 1; margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14.5px; color: var(--ink); }
 
-.stat-row:last-of-type {
-  border-bottom: none;
+/* 里程碑 */
+.ms-dot {
+  width: 24px; height: 24px; border-radius: 50%; flex: none; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600;
 }
+.ms-done { background: var(--ok-soft); color: var(--ok); }
+.ms-cur { background: var(--accent); color: #fff; }
+.ms-todo { background: var(--surface-3); color: var(--ink-4); }
 
-.stat-row dt {
-  flex-shrink: 0;
-  width: 34px;
-  color: #888780;
+/* 记录 */
+.save-status { margin-top: 14px; }
+.week-bars { display: flex; align-items: flex-end; gap: 10px; height: 88px; padding: 4px 0 0; }
+.wb-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+.wb-col i { width: 100%; max-width: 30px; background: var(--accent-line); border-radius: 4px 4px 0 0; display: block; }
+.wb-col.hot i { background: var(--accent); }
+.wb-col b { font-size: 12.5px; color: var(--ink-2); font-weight: 500; }
+.wb-col span { font-size: 12px; color: var(--ink-4); }
+
+/* 资料 */
+.side-sticky { align-self: start; }
+@media (min-width: 1101px) {
+  .side-sticky { position: sticky; top: 122px; }
 }
+.use-list { display: grid; gap: 10px; padding-left: 0; list-style: none; }
+.use-list li { position: relative; padding-left: 16px; font-size: 13.5px; line-height: 1.75; color: var(--ink-2); }
+.use-list li::before { content: ""; position: absolute; left: 0; top: 9px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-line); }
+.stat-mini { display: grid; gap: 8px; }
+.stat-mini div { display: flex; justify-content: space-between; font-size: 13.5px; }
+.stat-mini dt { color: var(--ink-4); }
+.stat-mini dd { margin: 0; color: var(--ink); }
+.data-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 24px; align-items: start; }
+.data-list { min-width: 0; }
+.data-list-h { font-size: 12.5px; color: var(--ink-4); margin-bottom: 8px; }
+.mat-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.mat-pick {
+  width: 100%; text-align: left; display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); padding: 10px 12px;
+  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
+}
+.mat-pick:hover { border-color: var(--accent-line); background: var(--surface-2); }
+.mat-pick[aria-current='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.mat-pick-name { font-size: 13.5px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mat-pick-meta { font-size: 12.5px; color: var(--ink-4); line-height: 1.5; overflow-wrap: anywhere; }
+.mat-pick-flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+.mat-roadmap { margin-top: 12px; font-size: 12px; color: var(--ink-4); line-height: 1.6; }
+.data-detail { min-width: 0; }
+/* 没有选中材料时给一块明确的占位，避免变成一条孤零零的短卡 */
+.data-detail > .empty {
+  min-height: 200px; margin: 0;
+  display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 20px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.data-detail-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--line-soft); }
+.data-detail-name { font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.data-detail-meta { font-size: 12.5px; color: var(--ink-4); }
+.data-detail-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
 
-.stat-row dd {
-  margin: 0;
-  min-width: 0;
+/* 顾问 */
+.advisor-note {
+  font-size: 14px; line-height: 1.7; color: var(--ink-2);
+  background: var(--accent-soft); border-radius: var(--r-md);
+  padding: 12px 14px; margin-bottom: 16px;
+}
+.step-card { padding: 18px 0; border-top: 1px solid var(--line-soft); }
+@media (min-width: 901px) {
+  .step-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 28px;
+    align-items: start;
+  }
+  .step-card .sc-top { grid-column: 1; }
+  .step-card .sc-why,
+  .step-card .sc-done { grid-column: 1; max-width: 72ch; }
+  .step-card .sc-actions {
+    grid-column: 2; grid-row: 1 / span 3;
+    align-self: center;
+    flex-direction: column; align-items: stretch;
+    min-width: 150px; margin-top: 0;
+  }
+}
+.step-card:first-of-type { border-top: 0; padding-top: 0; }
+.sc-top { display: flex; align-items: center; gap: 10px; }
+.sc-no {
+  width: 22px; height: 22px; border-radius: 50%; flex: none;
+  background: var(--accent-soft); color: var(--accent-deep);
+  font-size: 12px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+}
+.sc-title { font-size: 15.5px; font-weight: 600; flex: 1; }
+.sc-state { margin-bottom: 2px; }
+.sc-why, .sc-done { margin-top: 8px; font-size: 13.5px; line-height: 1.7; color: var(--ink-2); }
+.sc-why b, .sc-done b { color: var(--ink); font-weight: 600; }
+
+.chat-hint { font-size: 13px; color: var(--ink-3); line-height: 1.6; margin-bottom: 10px; }
+.chat-log .msg-in { max-width: 720px; }
+.chat-log {
+  max-height: 420px; overflow-y: auto; padding: 2px 0 8px;
+  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+}
+.msg { display: flex; margin-bottom: 14px; }
+.msg-in { max-width: 92%; }
+.msg.me { justify-content: flex-end; }
+.msg .who { font-size: 12px; color: var(--ink-4); margin-bottom: 4px; }
+.msg.me .who { text-align: right; }
+.bubble {
+  display: inline-block; padding: 10px 14px; border-radius: 12px;
+  font-size: 14px; line-height: 1.7; background: var(--surface-2); color: var(--ink);
   overflow-wrap: anywhere;
 }
+.msg.me .bubble { background: var(--accent-soft); color: var(--accent-deep); }
+.chat-source { margin-left: 6px; color: var(--accent); }
+.chat-citations { margin-top: 5px; font-size: 12.5px; line-height: 1.6; color: var(--ink-3); }
+.chat-status { margin-top: 6px; font-size: 13px; color: var(--accent); }
+.chat-error { margin-top: 10px; }
+.chat-input { display: flex; gap: 8px; margin-top: 10px; }
+.chat-input input { flex: 1; }
+.chat-input .btn { flex: none; }
 
-.stat-note {
-  font-size: 11.5px;
-  color: #854f0b;
-  background: #faeeda;
-  border: 1px solid #fac775;
-  border-radius: 8px;
-  padding: 6px 10px;
-  line-height: 1.6;
-  margin-bottom: 10px;
-}
-
-.stat-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-/* ---------------------------------------------------------------- 资料页 */
-
-.data-grid {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.data-list {
-  min-width: 0;
-}
-
-.data-list-h {
-  font-size: 11px;
-  color: #888780;
+.doubt {
+  padding: 12px 14px 12px 16px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border-left: 3px solid var(--warn-line);
+  color: var(--ink-2);
   margin-bottom: 8px;
 }
-
-.mat-list {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 10px;
-}
-
-.mat-pick {
-  width: 100%;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border: 1px solid #e3e2dd;
-  border-radius: 10px;
-  background: #fff;
-  padding: 9px 11px;
-}
-
-.mat-pick:hover {
-  border-color: #b5d4f4;
-}
-
-.mat-pick[aria-current='true'] {
-  border-color: #185fa5;
-  background: #e6f1fb;
-}
-
-.mat-pick:focus-visible {
-  outline: 2px solid #378add;
-  outline-offset: 1px;
-}
-
-.mat-pick-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.mat-pick-meta {
-  font-size: 11.5px;
-  color: #888780;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-
-.mat-pick-flags {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.mat-pick-pending {
-  background: #faeeda;
-  color: #854f0b;
-  border: 1px solid #fac775;
-}
-
-.mat-pick-ok {
-  background: #e1f5ee;
-  color: #0f6e56;
-  border: 1px solid #9fe1cb;
-}
-
-.data-detail {
-  min-width: 0;
-}
-
-.data-detail-h {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-bottom: 10px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid #efeee9;
-}
-
-.data-detail-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.data-detail-meta {
-  font-size: 12px;
-  color: #888780;
-}
-
-.data-detail-actions {
-  margin-left: auto;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
+.doubt p { font-size: 13.5px; line-height: 1.7; }
+.doubt .btn { margin-top: 8px; min-height: 28px; }
 
 @media (max-width: 1100px) {
-  .data-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .wb-head-top {
-    flex-direction: column;
-  }
+  .data-grid { grid-template-columns: 1fr; }
+  .stat-row dd { flex-wrap: wrap; }
 }
-
-@media (max-width: 640px) {
-  .wb-tabs {
-    padding: 0 4px;
-    overflow-x: auto;
-  }
-
-  .wb-tab {
-    padding: 10px 12px;
-    flex-shrink: 0;
-  }
+@media (max-width: 760px) {
+  .chat-input { flex-direction: column; }
+  .chat-input .btn { width: 100%; }
+  .msg-in { max-width: 100%; }
 }
 </style>

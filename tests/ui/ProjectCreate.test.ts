@@ -34,7 +34,7 @@ describe('ProjectCreate', () => {
     const wrapper = mount(ProjectCreate)
 
     const text = wrapper.text()
-    expect(text).toContain('创建后，请到工作台填写项目基本信息，并上传 MD 或 TXT 材料')
+    expect(text).toContain('材料与项目基本信息稍后在「资料」页补充')
     expect(text).toContain('MD 或 TXT')
     expect(text).toContain('1 MB')
     expect(text).toContain('CSV / XLSX 将在下一批支持')
@@ -46,7 +46,7 @@ describe('ProjectCreate', () => {
 
     await wrapper.get('select').setValue('__custom__')
     await wrapper.get('input[type="text"]').setValue('M2-A 创建页测试项目')
-    await wrapper.get('button.create-btn').trigger('click')
+    await wrapper.get('button.btn.primary').trigger('click')
 
     expect(store.hasProject).toBe(true)
     expect(store.current?.name).toBe('M2-A 创建页测试项目')
@@ -59,7 +59,7 @@ describe('ProjectCreate', () => {
     const store = freshStore()
     const wrapper = mount(ProjectCreate)
 
-    await wrapper.get('button.create-btn').trigger('click')
+    await wrapper.get('button.btn.primary').trigger('click')
 
     expect(store.hasProject).toBe(false)
   })

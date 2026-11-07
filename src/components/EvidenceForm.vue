@@ -138,113 +138,53 @@ defineExpose({ reset })
 </template>
 
 <style scoped>
-.evidence-form label {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 600;
-  margin: 12px 0 5px;
-  color: #444441;
-}
-
-.evidence-form label small {
-  font-weight: 400;
-  color: #888780;
-}
-
-.evidence-form textarea {
-  width: 100%;
-  border: 1px solid #d3d1c7;
-  border-radius: 8px;
-  padding: 8px 10px;
-  font-size: 12.5px;
-  font-family: inherit;
-  resize: vertical;
-  min-height: 48px;
-  outline: none;
-}
-
-.evidence-form textarea:focus,
-.evidence-form select:focus {
-  border-color: #378ADD;
-}
+.evidence-form { display: block; }
+.evidence-form label { display: block; font-size: 13.5px; font-weight: 500; color: var(--ink-2); margin: 16px 0 6px; }
+.evidence-form label small { font-weight: 400; color: var(--ink-4); }
+.evidence-form textarea { min-height: 62px; }
+.evidence-form select { min-height: 40px; }
 
 .mode-switch {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  border: 0;
-  margin: 12px 0 0;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  border: 0; margin: 0;
 }
-
-.mode-switch legend {
-  grid-column: 1 / -1;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #444441;
-  margin-bottom: 1px;
-}
-
+.mode-switch legend { grid-column: 1 / -1; font-size: 13.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 6px; }
 .mode-option {
-  border: 1px solid #d3d1c7;
-  border-radius: 8px;
-  background: #fff;
-  color: #444441;
-  padding: 8px 6px;
-  font-size: 12px;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+  color: var(--ink-2); padding: 10px 8px; font-size: 13.5px;
+  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
+.mode-option:hover:not(:disabled) { border-color: var(--accent-line); }
+.mode-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
+.mode-option.complete.active { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
+.mode-option:disabled { cursor: not-allowed; opacity: .45; }
 
-.mode-option.active {
-  border-color: #185FA5;
-  color: #0C447C;
-  background: #E6F1FB;
-  font-weight: 600;
-}
+.mode-hint, .form-note { color: var(--ink-3); font-size: 12.5px; line-height: 1.6; margin-top: 6px; }
+.mode-hint.error { color: var(--warn); }
 
-.mode-option.complete.active {
-  border-color: #1D9E75;
-  color: #0F6E56;
-  background: #E1F5EE;
-}
-
-.mode-option:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-.mode-hint,
-.form-note {
-  color: #5f5e5a;
-  font-size: 11.5px;
-  line-height: 1.5;
-  margin-top: 6px;
-}
-
-.mode-hint.error {
-  color: #854F0B;
-}
-
-.form-actions {
-  margin-top: 14px;
-}
-
-.evidence-form button.submit {
-  width: 100%;
-  padding: 9px;
-  background: #1D9E75;
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.evidence-form button.submit:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
-.form-note {
-  display: block;
+.upbox {
+  margin-top: 16px;
+  border: 1.5px dashed var(--line);
+  border-radius: var(--r-md);
+  padding: 14px;
   text-align: center;
+  font-size: 13px;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition: border-color var(--dur-1) var(--ease), color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
+.upbox:hover { border-color: var(--accent); color: var(--accent); }
+.upbox.has { border-style: solid; border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
+
+.evidence-form .form-actions { margin-top: 18px; display: block; }
+.evidence-form button.submit {
+  width: 100%; min-height: 44px;
+  background: var(--accent); color: #fff;
+  border: 0; border-radius: var(--r-sm);
+  font-size: 14.5px; font-weight: 600;
+  transition: background var(--dur-1) var(--ease);
+}
+.evidence-form button.submit:hover:not(:disabled) { background: var(--accent-deep); }
+.evidence-form button.submit:disabled { cursor: not-allowed; opacity: .55; }
+.form-note { display: block; text-align: center; }
 </style>

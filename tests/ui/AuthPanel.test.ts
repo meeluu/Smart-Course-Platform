@@ -15,7 +15,7 @@ describe('AuthPanel', () => {
 
   it('注册会校验确认密码和邀请码，并提交完整表单', async () => {
     const wrapper = mount(AuthPanel)
-    await wrapper.get('.auth-switch').trigger('click')
+    await wrapper.get('.auth-switch button').trigger('click')
     await wrapper.get('#auth-account').setValue('student-02')
     await wrapper.get('#auth-display-name').setValue('雍蕾')
     await wrapper.get('#auth-password').setValue('password-123')
@@ -35,7 +35,7 @@ describe('AuthPanel', () => {
 
   it('注册密码不一致时保留页面并显示中文提示', async () => {
     const wrapper = mount(AuthPanel)
-    await wrapper.get('.auth-switch').trigger('click')
+    await wrapper.get('.auth-switch button').trigger('click')
     await wrapper.get('#auth-account').setValue('student-03')
     await wrapper.get('#auth-display-name').setValue('测试')
     await wrapper.get('#auth-password').setValue('password-123')

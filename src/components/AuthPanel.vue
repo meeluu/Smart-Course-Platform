@@ -4,6 +4,10 @@ import { computed, ref } from 'vue'
 const props = defineProps<{
   busy?: boolean
   error?: string
+  /** 登录页首屏：标题更大，不加卡片外壳 */
+  plain?: boolean
+  /** 嵌在已有标题的卡片里时隐藏自身标题，避免同一件事出现两个标题 */
+  compact?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -19,7 +23,16 @@ const confirmPassword = ref('')
 const inviteCode = ref('')
 const localError = ref('')
 
-const title = computed(() => (mode.value === 'login' ? '登录云端项目' : '注册智慧课程平台'))
+const title = computed(() => (mode.value === 'login' ? '登录账号' : '创建账号'))
+const submitLabel = computed(() => {
+  if (props.busy) return '处理中…'
+  return mode.value === 'login' ? '登录' : '注册并登录'
+})
+
+function switchMode(): void {
+  mode.value = mode.value === 'login' ? 'register' : 'login'
+  localError.value = ''
+}
 
 function submit(): void {
   localError.value = ''
@@ -57,14 +70,13 @@ function submit(): void {
 </script>
 
 <template>
-  <section class="auth-panel card" aria-labelledby="auth-title">
-    <div class="card-h">
-      <span id="auth-title">{{ title }}</span>
-      <span class="tag" style="background:#E6F1FB;color:#185FA5;border:1px solid #B5D4F4;">
-        {{ mode === 'login' ? '已有账号' : '新用户' }}
-      </span>
-    </div>
-    <form class="card-b auth-form" @submit.prevent="submit">
+  <section class="auth-panel" :class="{ plain: props.plain }" aria-labelledby="auth-title">
+    <header v-if="!props.compact" class="auth-head">
+      <h2 id="auth-title">{{ title }}</h2>
+      <p>{{ mode === 'login' ? '登录后项目会存到账号里，换设备也能接着做。' : '课程项目平台需要邀请码才能注册。' }}</p>
+    </header>
+
+    <form class="auth-form" :class="{ compact: props.compact }" @submit.prevent="submit">
       <label for="auth-account">用户名或学号</label>
       <input id="auth-account" v-model="account" autocomplete="username" required />
 
@@ -90,26 +102,31 @@ function submit(): void {
         <input id="auth-invite-code" v-model="inviteCode" autocomplete="off" required />
       </template>
 
-      <p v-if="localError || props.error" id="auth-error" class="auth-error" role="alert">
+      <p v-if="localError || props.error" id="auth-error" class="field-error" role="alert">
         {{ localError || props.error }}
       </p>
-      <button class="btn primary auth-submit" type="submit" :disabled="props.busy">
-        {{ props.busy ? '处理中…' : mode === 'login' ? '登录' : '注册并登录' }}
-      </button>
-      <button class="btn auth-switch" type="button" :disabled="props.busy" @click="mode = mode === 'login' ? 'register' : 'login'">
-        {{ mode === 'login' ? '没有账号？去注册' : '已有账号？返回登录' }}
+
+      <button class="btn primary lg wide auth-submit" type="submit" :disabled="props.busy">
+        {{ submitLabel }}
       </button>
     </form>
+
+    <p class="auth-switch">
+      {{ mode === 'login' ? '还没有账号？' : '已经有账号？' }}
+      <button class="btn quiet" type="button" :disabled="props.busy" @click="switchMode">
+        {{ mode === 'login' ? '用邀请码注册' : '返回登录' }}
+      </button>
+    </p>
   </section>
 </template>
 
 <style scoped>
-.auth-panel { max-width: 520px; margin: 38px auto 20px; }
-.auth-form label { display:block; margin:12px 0 5px; font-size:12.5px; font-weight:600; }
-.auth-form label:first-child { margin-top:0; }
-.auth-form input { width:100%; border:1px solid #d3d1c7; border-radius:8px; padding:9px 10px; font:inherit; outline:none; }
-.auth-form input:focus { border-color:#378ADD; }
-.auth-submit { width:100%; margin-top:16px; padding:10px; }
-.auth-switch { width:100%; margin-top:8px; }
-.auth-error { margin-top:10px; color:#854F0B; line-height:1.6; }
+.auth-panel { width: 100%; max-width: 420px; }
+.auth-head h2 { font-size: 26px; margin-bottom: 6px; }
+.auth-head p { font-size: 14px; color: var(--ink-3); line-height: 1.65; margin-bottom: 22px; }
+.auth-form { display: grid; }
+.auth-form.compact > label:first-child { margin-top: 0; }
+.auth-submit { margin-top: 20px; }
+.auth-switch { margin-top: 14px; font-size: 13.5px; color: var(--ink-3); }
+.auth-switch .btn { font-size: 13.5px; padding: 2px 4px; }
 </style>

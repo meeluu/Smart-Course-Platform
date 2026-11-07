@@ -20,6 +20,6 @@ describe('论文推荐页', () => {
 
     expectNoInternalTokens(text)
     expect(text).toContain('论文项目')
-    expect(text).toContain('每个项目独立推荐')
+    expect(text).toContain('当前项目')
   })
 })

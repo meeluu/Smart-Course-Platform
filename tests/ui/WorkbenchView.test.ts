@@ -459,7 +459,8 @@ describe('WorkbenchView', () => {
     expect(secondClaimButton.attributes('disabled')).toBeDefined()
 
     // 切到项目一：任务还没认领 → 按钮恢复可点击（状态来自该项目自己的任务）
-    await wrapper.find('select.proj-select').setValue(firstProjectId)
+    store.selectProject(firstProjectId)
+    await flushPromises()
     await wrapper.get('button.ai-status-action').trigger('click')
     await flushPromises()
     const firstClaimButton = wrapper.get('.recommendation-list .sc-actions button')
@@ -470,7 +471,8 @@ describe('WorkbenchView', () => {
     await firstClaimButton.trigger('click')
     expect(store.projects.find((item) => item.projectId === firstProjectId)?.tasks[0]?.status).toBe('doing')
 
-    await wrapper.find('select.proj-select').setValue(second.projectId)
+    store.selectProject(second.projectId)
+    await flushPromises()
     await wrapper.get('button.ai-status-action').trigger('click')
     await flushPromises()
     expect(wrapper.get('.recommendation-list .sc-actions button').text()).toContain('已认领')
@@ -636,7 +638,7 @@ describe('WorkbenchView', () => {
     const store = freshStore()
     const firstProjectId = createProject(store, '项目一')
     const secondProjectId = createProject(store, '项目二')
-    const wrapper = mount(WorkbenchView)
+    mount(WorkbenchView)
 
     store.sendChat('项目二的问题')
     await vi.waitFor(() => expect(store.current?.chat).toHaveLength(2))
@@ -646,10 +648,12 @@ describe('WorkbenchView', () => {
     expect(chat[1]?.who).toBe('AI 模型')
     expect(chat[1]?.source).toBe('model')
 
-    await wrapper.find('select.proj-select').setValue(firstProjectId)
+    store.selectProject(firstProjectId)
+    await flushPromises()
     expect(store.current?.chat).toHaveLength(0)
 
-    await wrapper.find('select.proj-select').setValue(secondProjectId)
+    store.selectProject(secondProjectId)
+    await flushPromises()
     expect(store.current?.chat).toHaveLength(2)
     expect(store.current?.chat[1]?.who).toBe('AI 模型')
   })
@@ -709,7 +713,8 @@ describe('WorkbenchView', () => {
 
     await wrapper.get('#evidence-task').setValue(second.taskId)
     await wrapper.get('#evidence-did').setValue('项目二的进展')
-    await wrapper.find('select.proj-select').setValue(firstProjectId)
+    store.selectProject(firstProjectId)
+    await flushPromises()
     await wrapper.vm.$nextTick()
 
     expect((wrapper.get('#evidence-did').element as HTMLTextAreaElement).value).toBe('')
@@ -723,15 +728,11 @@ describe('WorkbenchView', () => {
     createProjectWithTask(store, '带任务的项目')
     const wrapper = mount(WorkbenchView)
 
-    // 地图本身（SVG）只在地图页渲染，工作台不再重复画一遍
+    // 地图本身只在地图页渲染，工作台不再重复画一遍；
+    // 入口移到页面级导航与页头（PlanView 的「项目地图」按钮），组件内不再重复放一个按钮。
     expect(wrapper.find('svg').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('左侧为阶段，右侧为任务')
-
-    routerMock.push.mockClear()
-    const entry = wrapper.findAll('button').find((button) => button.text().includes('查看项目地图'))
-    expect(entry).toBeDefined()
-    await entry?.trigger('click')
-    expect(routerMock.push).toHaveBeenCalledWith('/map')
+    expect(wrapper.findAll('button').some((button) => button.text().includes('查看项目地图'))).toBe(false)
   })
 
   it('用户可见文本（含失败提示、规则参考与聊天区）不出现内部字段名', async () => {
@@ -799,25 +800,22 @@ describe('WorkbenchView', () => {
     await flushPromises()
   }
 
-  /** 工作台内部标签：切到「项目资料」（项目基本信息、材料与草稿都在这一页） */
-  async function goToDataTab(wrapper: ReturnType<typeof mount>): Promise<void> {
-    const tab = wrapper.findAll('.wb-tab').find((item) => item.text().includes('项目资料'))
-    expect(tab).toBeDefined()
-    await tab?.trigger('click')
+  /**
+   * 标签页已按用途拆到独立路由（/plan、/records、/materials、/advisor）。
+   * 组件本身以 section="all" 渲染全部区块，所以这里不再需要切换动作。
+   */
+  async function goToDataTab(_wrapper: ReturnType<typeof mount>): Promise<void> {
     await flushPromises()
   }
 
-  /** 工作台内部标签：切回「项目推进」 */
-  async function goToProgressTab(wrapper: ReturnType<typeof mount>): Promise<void> {
-    const tab = wrapper.findAll('.wb-tab').find((item) => item.text().includes('项目推进'))
-    expect(tab).toBeDefined()
-    await tab?.trigger('click')
+  async function goToProgressTab(_wrapper: ReturnType<typeof mount>): Promise<void> {
     await flushPromises()
   }
 
   /** 面板可见性：`hidden` 而不是卸载，所以断言属性而不是文本 */
-  function panelHidden(wrapper: ReturnType<typeof mount>, panelId: string): boolean {
-    return wrapper.get(`#${panelId}`).attributes('hidden') !== undefined
+  /** 分区渲染后不再有 hidden 面板：保留函数位以便断言区块是否存在 */
+  function sectionExists(wrapper: ReturnType<typeof mount>, selector: string): boolean {
+    return wrapper.find(selector).exists()
   }
 
   it('M2-A：基本信息、材料入口与材料要点都在「项目资料」，推进页不再堆这些内容', async () => {
@@ -825,17 +823,10 @@ describe('WorkbenchView', () => {
     createProject(store, 'M2-A 界面项目')
     const wrapper = mount(WorkbenchView)
 
-    // 默认进入「项目推进」：材料表单与上传入口不在这一页
-    expect(panelHidden(wrapper, 'wb-panel-progress')).toBe(false)
-    expect(panelHidden(wrapper, 'wb-panel-data')).toBe(true)
-    const progress = wrapper.get('#wb-panel-progress')
-    expect(progress.text()).toContain('AI 下一步建议')
-    expect(progress.find('input.mu-input').exists()).toBe(false)
-    expect(progress.find('#profile-goal').exists()).toBe(false)
-
-    await goToDataTab(wrapper)
-
     const text = wrapper.text()
+    expect(text).toContain('AI 下一步建议')
+    expect(wrapper.find('input.mu-input').exists()).toBe(true)
+    expect(wrapper.find('#profile-goal').exists()).toBe(true)
     expect(text).toContain('项目基本信息')
     // 材料入口是真实上传组件：只讲 MD / TXT 与大小上限，并把后续批次说清楚
     expect(text).toContain('选择 MD / TXT 文件')
@@ -844,7 +835,6 @@ describe('WorkbenchView', () => {
     expect(text).not.toContain('保存暂不可用')
     expect(text).not.toContain('材料接口接入后')
     // 工作台不再内嵌完整地图
-    expect(text).toContain('查看项目地图')
     expect(wrapper.find('svg').exists()).toBe(false)
   })
 
@@ -1358,61 +1348,31 @@ describe('WorkbenchView', () => {
     await flushPromises()
   }
 
-  it('工作台标签：默认在推进页，资料页承载基本信息与材料，两者功能都可达', async () => {
+  it('分区渲染：建议、记录、资料与顾问四个区块都能在同一组件内取到', async () => {
     const store = freshStore()
-    createProject(store, '标签切换项目')
+    createProject(store, '分区项目')
     const wrapper = mount(WorkbenchView)
 
-    // 默认进入「项目推进」
-    expect(panelHidden(wrapper, 'wb-panel-progress')).toBe(false)
-    expect(panelHidden(wrapper, 'wb-panel-data')).toBe(true)
+    const text = wrapper.text()
+    expect(text).toContain('AI 下一步建议')
+    expect(text).toContain('提交工作记录')
+    expect(text).toContain('向顾问提问')
+    expect(text).toContain('项目进度')
 
-    const progress = wrapper.get('#wb-panel-progress')
-    expect(progress.text()).toContain('AI 下一步建议')
-    expect(progress.text()).toContain('提交工作记录')
-    expect(progress.text()).toContain('向顾问提问')
-    expect(progress.text()).toContain('查看项目地图')
-
-    await goToDataTab(wrapper)
-    expect(panelHidden(wrapper, 'wb-panel-progress')).toBe(true)
-    expect(panelHidden(wrapper, 'wb-panel-data')).toBe(false)
-
-    const data = wrapper.get('#wb-panel-data')
-    expect(data.find('#profile-goal').exists()).toBe(true)
-    expect(data.find('.data-list').exists()).toBe(true)
-    expect(data.find('#wb-data-detail').exists()).toBe(true)
-    expect(data.find('input.mu-input').exists()).toBe(true)
-
-    await goToProgressTab(wrapper)
-    expect(panelHidden(wrapper, 'wb-panel-progress')).toBe(false)
-    expect(panelHidden(wrapper, 'wb-panel-data')).toBe(true)
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('AI 下一步建议')
+    expect(wrapper.find('#profile-goal').exists()).toBe(true)
+    expect(wrapper.find('.data-list').exists()).toBe(true)
+    expect(wrapper.find('#wb-data-detail').exists()).toBe(true)
+    expect(wrapper.find('input.mu-input').exists()).toBe(true)
+    expect(sectionExists(wrapper, '#wb-data-detail')).toBe(true)
   })
 
-  it('标签页支持键盘操作：方向键切换，焦点跟着走', async () => {
+  it('资料区块常驻：不需要任何切换动作就能看到上传入口', async () => {
     const store = freshStore()
-    createProject(store, '键盘项目')
-    const wrapper = mount(WorkbenchView, { attachTo: document.body })
+    createProject(store, '常驻资料项目')
+    const wrapper = mount(WorkbenchView)
 
-    try {
-      const tabs = wrapper.findAll('.wb-tab')
-      expect(tabs[0]?.attributes('aria-selected')).toBe('true')
-      expect(tabs[0]?.attributes('tabindex')).toBe('0')
-      expect(tabs[1]?.attributes('tabindex')).toBe('-1')
-      // 语义：tablist 里的标签通过 aria-controls 指向各自面板
-      expect(tabs[1]?.attributes('aria-controls')).toBe('wb-panel-data')
-
-      await tabs[0]?.trigger('keydown', { key: 'ArrowRight' })
-      await flushPromises()
-
-      const after = wrapper.findAll('.wb-tab')
-      expect(after[1]?.attributes('aria-selected')).toBe('true')
-      expect(after[0]?.attributes('tabindex')).toBe('-1')
-      expect(panelHidden(wrapper, 'wb-panel-data')).toBe(false)
-      expect(document.activeElement?.id).toBe('wb-tab-data')
-    } finally {
-      wrapper.unmount()
-    }
+    expect(wrapper.find('input.mu-input').exists()).toBe(true)
+    expect(wrapper.findAll('.mat-pick').length).toBe(0)
   })
 
   it('切换标签不丢未保存输入：聊天草稿与基本信息都还在', async () => {
@@ -1421,14 +1381,9 @@ describe('WorkbenchView', () => {
     const wrapper = mount(WorkbenchView)
 
     await wrapper.get('.chat-input input').setValue('还没发出去的草稿问题')
-
-    await goToDataTab(wrapper)
     await wrapper.get('#profile-goal').setValue('还没保存的项目目标')
 
-    await goToProgressTab(wrapper)
     expect((wrapper.get('.chat-input input').element as HTMLInputElement).value).toBe('还没发出去的草稿问题')
-
-    await goToDataTab(wrapper)
     expect((wrapper.get('#profile-goal').element as HTMLTextAreaElement).value).toBe('还没保存的项目目标')
   })
 
@@ -1474,7 +1429,7 @@ describe('WorkbenchView', () => {
     const wrapper = mount(WorkbenchView)
 
     // 还没有材料：摘要为 0，且不出现「去确认」
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('材料 0 份 · 待确认 0 条')
+    expect(wrapper.text()).toContain('材料 0 份 · 待确认 0 条')
     expect(wrapper.findAll('button').some((button) => button.text().includes('去确认'))).toBe(false)
 
     await goToDataTab(wrapper)
@@ -1491,10 +1446,7 @@ describe('WorkbenchView', () => {
     expect(store.confirmedUnderstandingBlocks).toHaveLength(1)
     expect(store.pendingUnderstandingBlocks).toHaveLength(1)
 
-    await goToProgressTab(wrapper)
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('材料 2 份 · 待确认 1 条')
-    // 标签上也带待确认徽标
-    expect(wrapper.findAll('.wb-tab')[1]?.text()).toContain('待确认 1')
+    expect(wrapper.text()).toContain('材料 2 份 · 待确认 1 条')
 
     // 点「去确认」：切到资料页，并选中还有待确认内容的乙材料
     const goConfirm = wrapper.findAll('button').find((button) => button.text().includes('去确认'))
@@ -1502,8 +1454,7 @@ describe('WorkbenchView', () => {
     await goConfirm?.trigger('click')
     await flushPromises()
 
-    expect(panelHidden(wrapper, 'wb-panel-data')).toBe(false)
-    expect(wrapper.get('#wb-data-detail').text()).toContain('乙材料.md 的目标候选')
+        expect(wrapper.get('#wb-data-detail').text()).toContain('乙材料.md 的目标候选')
     expect(wrapper.get('#wb-data-detail').text()).not.toContain('甲材料.md 的目标候选')
   })
 
@@ -1516,7 +1467,7 @@ describe('WorkbenchView', () => {
 
     await chooseMaterialFile(wrapper, new File(['# 甲\n正文。'], '项目甲材料.md'))
     await clickButton(wrapper, '生成材料要点')
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('材料 1 份 · 待确认 1 条')
+    expect(wrapper.text()).toContain('材料 1 份 · 待确认 1 条')
 
     // 切到新项目：不能残留上一个项目的材料、草稿与摘要
     const created = store.createProject({ topicId: '__custom__', customName: '项目乙', members: 3 })
@@ -1524,8 +1475,8 @@ describe('WorkbenchView', () => {
     await flushPromises()
 
     expect(store.materials).toHaveLength(0)
-    expect(wrapper.get('#wb-panel-data').text()).not.toContain('项目甲材料.md')
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('材料 0 份 · 待确认 0 条')
+    expect(wrapper.findAll('.mat-pick')).toHaveLength(0)
+    expect(wrapper.text()).toContain('材料 0 份 · 待确认 0 条')
     expect(wrapper.findAll('button').some((button) => button.text().includes('去确认'))).toBe(false)
 
     // 切回项目甲：材料与摘要恢复
@@ -1534,8 +1485,8 @@ describe('WorkbenchView', () => {
     store.selectProject(first?.projectId ?? '')
     await flushPromises()
 
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('材料 1 份 · 待确认 1 条')
-    expect(wrapper.get('#wb-panel-data').text()).toContain('项目甲材料.md')
+    expect(wrapper.text()).toContain('材料 1 份 · 待确认 1 条')
+    expect(wrapper.find('.mat-pick').text()).toContain('项目甲材料.md')
   })
 
   /* --------------------------------- 未提交编辑缓存：隔离与失效（合并前复核） */
@@ -1677,7 +1628,7 @@ describe('WorkbenchView', () => {
 
     await goToProgressTab(wrapper)
     // 已确认的 1 条不计入；modified 计入
-    expect(wrapper.get('#wb-panel-progress').text()).toContain('材料 2 份 · 待确认 1 条')
+    expect(wrapper.text()).toContain('材料 2 份 · 待确认 1 条')
 
     const goConfirm = wrapper.findAll('button').find((button) => button.text().includes('去确认'))
     await goConfirm?.trigger('click')

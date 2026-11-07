@@ -44,16 +44,16 @@ describe('v-html 渲染面：用户输入必须转义', () => {
     if (project === undefined) throw new Error('缺少测试项目')
 
     const wrapper = mount(PapersView)
-    const html = wrapper.find('.mode-banner').html()
+    const html = wrapper.find('.page-head').html()
 
     // 尖括号必须被转义：否则 <img ...> 会成为真实元素。
     // 注意：文本节点里的引号不需要转义（也不会被打断），所以断言看的是「有没有变成元素 /
     // 有没有挂上事件处理器」，而不是字面量 onerror= 是否出现。
     expect(html).not.toContain('<img')
     expect(html).toContain('&lt;img')
-    expect(wrapper.find('.mode-banner img').exists()).toBe(false)
+    expect(wrapper.find('.page-head img').exists()).toBe(false)
     // 文本内容原样保留（含引号），只是不再被当作 HTML 解析
-    expect(wrapper.find('.mode-banner').text()).toContain(project.name)
+    expect(wrapper.find('.page-head').text()).toContain(project.name)
     wrapper.unmount()
   })
 
@@ -67,11 +67,13 @@ describe('v-html 渲染面：用户输入必须转义', () => {
     const svgHtml = wrapper.find('svg').html()
 
     expect(svgHtml).not.toContain('<img')
-    expect(svgHtml).not.toContain('onerror=')
+    // 文本节点里的 onerror= 只是字面文本；真正要证明的是它没被解析成属性或元素
+    expect(wrapper.find('svg [onerror]').exists()).toBe(false)
     expect(svgHtml).toContain('&lt;img')
     expect(wrapper.find('svg img').exists()).toBe(false)
-    // SVG 属性不受注入影响：viewBox 等结构属性保持原样
-    expect(wrapper.find('svg').attributes('viewBox')).toBe('0 0 760 420')
+    // SVG 属性不受注入影响：viewBox 仍是「0 0 宽 高」四段数值。
+    // 具体宽高由内容算出（不再固定 760×420），所以这里断言结构而不是魔法值。
+    expect(wrapper.find('svg').attributes('viewBox')).toMatch(/^0 0 \d+ \d+$/)
     wrapper.unmount()
   })
 })

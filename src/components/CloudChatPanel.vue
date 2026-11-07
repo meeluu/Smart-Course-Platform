@@ -232,33 +232,33 @@ function clear(): void {
 </template>
 
 <style scoped>
-.chat-card { margin-bottom: 20px; }
+/* 页面级间距由 .page 的 gap 统一负责，组件根节点不写外边距 */
 .chat-head { flex-wrap: wrap; gap: 8px; }
-.chat-head .badge { background: #eef4fb; color: #185FA5; border-color: #b8d3ee; }
-.chat-head .badge-warn { background: #FAEEDA; color: #854F0B; border-color: #FAC775; }
-.chat-head .badge-muted { background: #f1efe8; color: #5f5e5a; border-color: #d3d1c7; }
-.chat-head .btn { margin-left: auto; padding: 4px 10px; font-size: 11.5px; }
-.chat-note { margin-bottom: 10px; padding: 8px 10px; background: #fbfaf7; border: 1px solid #e4e2da; border-radius: 8px; color: #5f5e5a; font-size: 12px; line-height: 1.7; }
+.chat-head .badge { background: #eef4fb; color: #14539a; border-color: #b8d3ee; }
+.chat-head .badge-warn { background: #fbf3e4; color: #8a5a00; border-color: #e8d3a8; }
+.chat-head .badge-muted { background: #eef1ee; color: #65716c; border-color: #e1e6e2; }
+.chat-head .btn { margin-left: auto; padding: 4px 10px; font-size: 12.5px; }
+.chat-note { margin-bottom: 10px; padding: 8px 10px; background: #fafbfa; border: 1px solid #e3e7e4; border-radius: 8px; color: #65716c; font-size: 12px; line-height: 1.7; }
 .chat-history-notice { margin-bottom: 10px; }
 .chat-list { max-height: 360px; overflow: auto; display: grid; gap: 10px; padding: 2px; }
-.hint { color: #5f5e5a; font-size: 12.5px; line-height: 1.7; }
-.thinking { color: #185FA5; }
+.hint { color: #65716c; font-size: 12.5px; line-height: 1.7; }
+.thinking { color: #14539a; }
 .chat-message { display: flex; }
 .chat-message.user { justify-content: flex-end; }
-.chat-bubble { max-width: 88%; border-radius: 12px; padding: 9px 12px; border: 1px solid #e3e2dd; background: #fcfcfa; }
+.chat-bubble { max-width: 88%; border-radius: 12px; padding: 9px 12px; border: 1px solid #e3e7e4; background: #fcfcfa; }
 .chat-message.user .chat-bubble { background: #eef4fb; border-color: #b8d3ee; }
-.chat-text { white-space: pre-wrap; font-size: 13px; line-height: 1.7; color: #2c2c2a; overflow-wrap: anywhere; }
+.chat-text { white-space: pre-wrap; font-size: 13px; line-height: 1.7; color: #17211e; overflow-wrap: anywhere; }
 .chat-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 7px; }
-.chat-meta small { color: #854F0B; font-size: 11.5px; }
-.chat-persist { font-size: 11.5px; color: #5f5e5a; }
-.badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #f1efe8; color: #5f5e5a; border: 1px solid #d3d1c7; }
+.chat-meta small { color: #8a5a00; font-size: 12.5px; }
+.chat-persist { font-size: 12.5px; color: #65716c; }
+.badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef1ee; color: #65716c; border: 1px solid #e1e6e2; }
 .chat-citations { margin-top: 7px; padding-left: 16px; list-style: disc; }
-.chat-citations li { font-size: 11.5px; color: #5f5e5a; line-height: 1.6; }
+.chat-citations li { font-size: 12.5px; color: #65716c; line-height: 1.6; }
 .chat-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
-.chat-error .btn { padding: 4px 10px; font-size: 11.5px; }
+.chat-error .btn { padding: 4px 10px; font-size: 12.5px; }
 .chat-composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px; }
-.chat-composer textarea { flex: 1; min-height: 56px; max-height: 160px; resize: vertical; border: 1px solid #d3d1c7; border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 13px; outline: none; }
-.chat-composer textarea:focus { border-color: #378ADD; }
+.chat-composer textarea { flex: 1; min-height: 56px; max-height: 160px; resize: vertical; border: 1px solid #e1e6e2; border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 13px; outline: none; }
+.chat-composer textarea:focus { border-color: var(--accent); }
 .chat-composer .btn { flex-shrink: 0; padding: 9px 16px; }
 @media (max-width: 520px) {
   .chat-composer { flex-direction: column; align-items: stretch; }

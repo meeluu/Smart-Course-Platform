@@ -18,6 +18,7 @@ import {
 } from '@/services/authApi'
 import { listProjects } from '@/services/projectsApi'
 import { makeV3Error, type V3ApiError } from '@/services/v3Http'
+import { clearCloudDrafts } from '@/components/cloudDrafts'
 import type { ActionResult } from '@/domain/recommendation'
 import type { AuthSnapshot, AuthStatus, CloudProjectSummary, V3User } from '@/types/platform'
 import { useCloudStore } from './cloud'
@@ -59,8 +60,10 @@ export const useSessionStore = defineStore('session', () => {
 
   function resetCloudState(): void {
     cloudStore().reset()
-    // 退出/切换账号时丢弃迁移内存态与在途响应；持久化 migrationId 保留以便重试
+    // 退出/切换账号时丢弃迁移内存态、未提交表单草稿与在途响应；
+    // 持久化 migrationId 保留以便重试
     useMigrationStore().reset()
+    clearCloudDrafts()
   }
 
   function clearSession(): void {

@@ -100,7 +100,7 @@ describe('论文推荐页', () => {
     const wrapper = mount(PapersView)
 
     expect(wrapper.text()).toContain('近海波浪预测')
-    expect(wrapper.text()).toContain('每个项目独立推荐')
+    expect(wrapper.text()).toContain('当前项目')
     expect(wrapper.text()).toContain('先写一个方向')
     expect(wrapper.text()).not.toContain('这次没有检索到论文')
     expect(wrapper.text()).not.toContain('AI 已生成')
@@ -275,7 +275,7 @@ describe('论文推荐页', () => {
     const wrapper = mount(PapersView)
 
     expect(wrapper.text()).toContain('论文项目')
-    expect(wrapper.text()).toContain('每个项目独立推荐')
+    expect(wrapper.text()).toContain('当前项目')
     expect(wrapper.text()).toContain('真实论文检索需要登录后使用')
     expect(wrapper.text()).toContain('资料整理')
     expect(wrapper.text()).toContain('海洋锋面自动识别方法综述')

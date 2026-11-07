@@ -34,57 +34,58 @@ function submit() {
 }
 </script>
 
-<template>
-  <div class="create-wrap">
-    <div class="create-hero">
-      <h2>创建你的项目</h2>
-      <p>选择题目和小组人数，先创建一个空白项目；材料与项目基本信息稍后在「工作台」里补充</p>
-    </div>
 
-    <div class="card">
-      <div class="card-b cform">
-        <label>项目题目</label>
-        <select v-model="topic">
+<template>
+  <section class="card create-card">
+    <div class="card-h">创建项目</div>
+    <div class="card-b create-form">
+      <p class="create-lead">
+        选择题目和小组人数，先创建一个空白项目；材料与项目基本信息稍后在「资料」页补充。
+      </p>
+
+      <label for="create-topic">项目题目</label>
+      <div class="select-wrap">
+        <select id="create-topic" v-model="topic">
           <option value="" disabled>从课程题目中选择，或选「自定义」</option>
           <option v-for="item in store.topics" :key="item" :value="item">{{ item }}</option>
           <option value="__custom__">自定义项目…</option>
         </select>
+      </div>
 
-        <div v-if="isCustom">
-          <label>自定义项目名称</label>
-          <input v-model="customName" type="text" placeholder="输入你的项目名称" />
-        </div>
+      <template v-if="isCustom">
+        <label for="create-custom-name">自定义项目名称</label>
+        <input id="create-custom-name" v-model="customName" type="text" placeholder="输入你的项目名称" />
+      </template>
 
-        <div
-          style="
-            font-size: 12px;
-            color: #5f5e5a;
-            background: #f8f7f4;
-            border-radius: 8px;
-            padding: 8px 12px;
-            line-height: 1.6;
-          "
-        >
-          选择项目名称只会设置项目名称，不会自动带入任务或项目数据。创建出来的是一个空白项目：
-          <b>项目创建后，请到工作台填写项目基本信息，并上传 MD 或 TXT 材料。</b>
-        </div>
+      <p class="field-hint">
+        选择项目名称只会设置项目名称，不会自动带入任务或项目数据。创建出来的是一个空白项目。
+      </p>
 
-        <label>小组人数</label>
-        <select v-model="membersLabel">
+      <label for="create-members">小组人数</label>
+      <div class="select-wrap">
+        <select id="create-members" v-model="membersLabel">
           <option>3 人</option>
           <option>2 人</option>
           <option>4 人</option>
           <option>5 人</option>
         </select>
+      </div>
 
-        <div class="ai-note">
-          材料怎么用：工作台支持上传 MD 或 TXT（单个文件不超过 1
-          MB），上传后会显示解析状态与材料要点，逐条确认后才作为项目依据。 CSV / XLSX 将在下一批支持，PDF /
-          DOCX / ZIP 将在后续版本支持。
-        </div>
+      <p class="field-hint">
+        材料支持 MD 或 TXT（单个文件不超过 1 MB），上传后会显示解析状态与材料要点，逐条确认后才作为项目依据；
+        CSV / XLSX 将在下一批支持，PDF / DOCX / ZIP 在后续版本支持。
+      </p>
 
-        <button class="create-btn" @click="submit">创建空白项目</button>
+      <div class="form-actions">
+        <button class="btn primary lg" type="button" @click="submit">创建空白项目</button>
       </div>
     </div>
-  </div>
+  </section>
 </template>
+
+<style scoped>
+.create-card { max-width: 620px; }
+.create-form { display: block; }
+.create-lead { font-size: 14.5px; color: var(--ink-3); line-height: 1.7; margin-bottom: 8px; }
+.create-form .field-hint { margin-bottom: 4px; }
+</style>

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { vi } from 'vitest'
 import CloudProjectWorkbench from '@/components/CloudProjectWorkbench.vue'
+import { clearCloudDrafts } from '@/components/cloudDrafts'
 
 const mocked = vi.hoisted(() => ({
   platform: {
@@ -187,6 +188,7 @@ function resetState(): void {
 describe('CloudProjectWorkbench', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearCloudDrafts()
     resetState()
     mocked.cloud.isActionLoading = vi.fn(() => false)
     mocked.cloud.supersedeProgress.mockResolvedValue({ ok: true, data: {} })
@@ -243,8 +245,11 @@ describe('CloudProjectWorkbench', () => {
     const wrapper = mount(CloudProjectWorkbench, { attachTo: host })
     const actions = wrapper.findAll('.empty-actions button')
 
-    expect(actions.map((item) => item.text())).toEqual(['新建阶段', '根据项目资料生成候选'])
-    await actions[0]?.trigger('click')
+    const labels = actions.map((item) => item.text())
+    expect(labels).toContain('新建阶段')
+    expect(labels).toContain('根据项目资料生成候选')
+    const createEntry = actions.find((item) => item.text() === '新建阶段')
+    await createEntry?.trigger('click')
     await vi.waitFor(() => {
       expect(document.activeElement?.getAttribute('aria-label')).toBe('阶段名称')
     })
@@ -253,23 +258,16 @@ describe('CloudProjectWorkbench', () => {
     host.remove()
   })
 
-  it('切换标签页不卸载表单，输入不会丢失；项目资料页说明尚未接入', async () => {
-    const wrapper = mount(CloudProjectWorkbench)
+  it('页面切换后草稿仍在：分区挂载会重建组件，未提交的阶段名由模块级草稿恢复', async () => {
+    const first = mount(CloudProjectWorkbench, { props: { section: 'plan' } })
+    await first.get('input[aria-label="阶段名称"]').setValue('未提交的阶段草稿')
+    first.unmount()
 
-    await wrapper.get('input[aria-label="阶段名称"]').setValue('未提交的阶段草稿')
-    const tabs = wrapper.findAll('[role="tab"]')
-    expect(tabs[0]?.text()).toContain('项目推进')
-    expect(tabs[1]?.text()).toContain('项目资料')
+    const second = mount(CloudProjectWorkbench, { props: { section: 'materials' } })
+    expect(second.text()).toContain('上传 MD / TXT')
 
-    await tabs[1]?.trigger('click')
-
-    expect(wrapper.get('#cloud-panel-data').isVisible()).toBe(true)
-    expect(wrapper.get('#cloud-panel-data').text()).toContain('项目资料')
-    expect(wrapper.get('#cloud-panel-data').text()).toContain('上传 MD / TXT')
-    expect((wrapper.get('input[aria-label="阶段名称"]').element as HTMLInputElement).value).toBe('未提交的阶段草稿')
-
-    await tabs[0]?.trigger('click')
-    expect(wrapper.get('#cloud-panel-progress').isVisible()).toBe(true)
+    const third = mount(CloudProjectWorkbench, { props: { section: 'plan' } })
+    expect((third.get('input[aria-label="阶段名称"]').element as HTMLInputElement).value).toBe('未提交的阶段草稿')
   })
 
   it('「下一步做什么」按当前阶段数据给出行动，并明确不是 AI 建议', async () => {
@@ -445,7 +443,7 @@ describe('CloudProjectWorkbench', () => {
       expect(card.text()).toContain('未加载')
       expect(card.text()).toContain('不代表项目里没有')
 
-      await card.get('.export-actions button').trigger('click')
+      await card.get('.export-card .btn.primary').trigger('click')
 
       expect(createObjectURL).toHaveBeenCalledTimes(1)
       const blob = createObjectURL.mock.calls[0]?.[0]

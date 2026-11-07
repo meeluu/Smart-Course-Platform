@@ -140,8 +140,9 @@ function copyPrompt(): void {
     document.body.appendChild(area)
     area.select()
     try {
-      document.execCommand('copy')
-      done()
+      // execCommand 失败时返回 false 而不抛异常，必须检查返回值
+      if (document.execCommand('copy')) done()
+      else workbench.toast('复制失败，请手动选择文本')
     } catch {
       workbench.toast('复制失败，请手动选择文本')
     }
@@ -184,11 +185,16 @@ function loadedText(): string {
 </script>
 
 <template>
-  <div class="mode-banner">
-    <b>论文推荐</b> 「{{ projectName || '当前项目' }}」：每个项目独立推荐。
-    <template v-if="isCloud">论文来自真实的学术检索（OpenAlex），不是模型生成的标题。</template>
-    <template v-else>本地项目没有账号归属，不能在站内检索；下面给你可直接粘贴的提示词。</template>
-  </div>
+  <header class="page-head">
+    <div class="page-head-main">
+      <h1>论文推荐</h1>
+      <p v-if="isCloud">当前项目：{{ projectName || '未命名' }}。检索会带上项目名和当前阶段，结果来自 OpenAlex 真实检索，不是模型生成的标题。</p>
+      <p v-else>当前项目：{{ projectName || '未命名' }}。本地项目没有账号归属，不能在站内检索；下面给你一段可直接粘贴到 GPT 或学术搜索的提示词。</p>
+    </div>
+    <div class="page-head-actions">
+      <button class="btn" type="button" @click="router.push('/advisor')">去问顾问</button>
+    </div>
+  </header>
 
   <!-- 项目读取中：先给出状态，不要误报「没有项目」 -->
   <section v-if="!project && platform.cloudLoading" class="card">
@@ -305,7 +311,7 @@ function loadedText(): string {
             <button class="btn" type="button" :disabled="loading" @click="retry">重试</button>
           </div>
 
-          <div v-if="!searched && status === 'idle'" class="empty-state search-idle">
+          <div v-if="!searched && status === 'idle'" class="empty-state spacious search-idle">
             <h3>先写一个方向，再点「检索论文」</h3>
             <p>
               方向越具体，结果越贴近项目。比如「近海波浪高度预测」比「海洋」更容易命中；
@@ -377,14 +383,13 @@ function loadedText(): string {
 </template>
 
 <style scoped>
-.mode-banner { overflow-wrap: anywhere; }
-.field-label { display: block; font-size: 12.5px; font-weight: 600; color: #444441; margin-bottom: 6px; }
+.field-label { display: block; font-size: 12.5px; font-weight: 600; color: #41504b; margin-bottom: 6px; }
 .search-form { display: grid; }
 .search-row { display: flex; gap: 8px; align-items: stretch; }
 .search-row input {
   flex: 1;
   min-width: 0;
-  border: 1px solid #d3d1c7;
+  border: 1px solid #e1e6e2;
   border-radius: 9px;
   padding: 9px 12px;
   font: inherit;
@@ -392,50 +397,51 @@ function loadedText(): string {
   outline: none;
   transition: border-color .18s cubic-bezier(.2,.7,.3,1);
 }
-.search-row input:focus { border-color: #378ADD; }
-.search-row input[aria-invalid='true'] { border-color: #F3B9B9; }
+.search-row input:focus { border-color: var(--accent); box-shadow: var(--ring); }
+.search-row input[aria-invalid='true'] { border-color: #e7c5c0; }
 .search-row .btn { flex-shrink: 0; }
-.search-hint { margin-top: 8px; font-size: 12px; color: #5f5e5a; line-height: 1.7; }
-.search-count { float: right; color: #888780; font-variant-numeric: tabular-nums; }
-.field-error { margin-top: 6px; font-size: 12px; color: #8A2A2A; }
-.search-loading { margin-top: 12px; font-size: 12.5px; color: #185FA5; }
+.search-hint { margin-top: 8px; font-size: 12px; color: #65716c; line-height: 1.7; }
+.search-count { float: right; color: #8b968f; font-variant-numeric: tabular-nums; }
+.field-error { margin-top: 6px; font-size: 12px; color: #93342c; }
+.search-loading { margin-top: 12px; font-size: 12.5px; color: #14539a; }
 .search-idle { margin-top: 14px; }
-.empty-tips { margin: 4px 0 10px; padding-left: 18px; font-size: 12.5px; color: #5f5e5a; line-height: 1.8; }
+.empty-tips { margin: 4px 0 10px; padding-left: 18px; font-size: 12.5px; color: #65716c; line-height: 1.8; }
 .notice { margin-top: 14px; }
 .paper-list { margin-top: 16px; }
-.paper-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #444441; margin-bottom: 8px; }
-.paper-list-head small { color: #888780; font-size: 11.5px; }
-.paper { border: 1px solid #e3e2dd; border-radius: 12px; padding: 14px 15px; margin-bottom: 12px; background: #fff; }
+.paper-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #41504b; margin-bottom: 8px; }
+.paper-list-head small { color: #8b968f; font-size: 11.5px; }
+.paper { border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 15px; margin-bottom: 12px; background: var(--surface); transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
+.paper:hover { border-color: var(--accent-line); box-shadow: var(--shadow-sheet); }
 .paper:last-child { margin-bottom: 0; }
-.paper-title { font-size: 14px; font-weight: 600; line-height: 1.55; color: #2c2c2a; }
-.paper-authors { margin-top: 6px; font-size: 12.5px; color: #444441; line-height: 1.6; }
-.paper-meta { margin-top: 3px; font-size: 12px; color: #888780; }
+.paper-title { font-size: 14px; font-weight: 600; line-height: 1.55; color: #17211e; }
+.paper-authors { margin-top: 6px; font-size: 12.5px; color: #41504b; line-height: 1.6; }
+.paper-meta { margin-top: 3px; font-size: 12px; color: #8b968f; }
 .paper-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.paper-nolink { font-size: 12px; color: #5f5e5a; line-height: 1.6; }
-.prompt-card { margin-top: 14px; }
+.paper-nolink { font-size: 12px; color: #65716c; line-height: 1.6; }
+/* 提示词卡与检索卡之间的间距由 .page 的 gap 负责，这里不再叠加 */
 .prompt-box {
   width: 100%;
   min-height: 96px;
   margin-top: 8px;
-  border: 1px solid #d3d1c7;
+  border: 1px solid #e1e6e2;
   border-radius: 9px;
   padding: 10px 12px;
   font: inherit;
   font-size: 12.5px;
   line-height: 1.7;
-  color: #444441;
-  background: #fbfaf7;
+  color: #41504b;
+  background: #fafbfa;
   resize: vertical;
 }
 .prompt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.local-papers { margin-bottom: 14px; }
-.local-stage { margin-top: 10px; font-size: 12.5px; color: #444441; }
+/* 根节点不写外边距：页面级间距只有 .page 的 gap 一个来源 */
+.local-stage { margin-top: 10px; font-size: 12.5px; color: #41504b; }
 .local-subtitle { margin-top: 20px; font-size: 13.5px; font-weight: 600; }
-.local-note { margin-top: 4px; font-size: 12px; color: #5f5e5a; line-height: 1.7; }
-.local-direction { border-top: 1px dashed #efeee9; padding-top: 12px; margin-top: 12px; }
+.local-note { margin-top: 4px; font-size: 12px; color: #65716c; line-height: 1.7; }
+.local-direction { border-top: 1px dashed #ecefec; padding-top: 12px; margin-top: 12px; }
 .local-direction h4 { font-size: 13.5px; line-height: 1.55; }
-.local-meta { margin-top: 4px; font-size: 12px; color: #888780; }
-.local-why { margin-top: 6px; font-size: 12.5px; color: #5f5e5a; line-height: 1.7; }
+.local-meta { margin-top: 4px; font-size: 12px; color: #8b968f; }
+.local-why { margin-top: 6px; font-size: 12.5px; color: #65716c; line-height: 1.7; }
 .local-direction .btn { margin-top: 10px; }
 @media (max-width: 520px) {
   .search-row { flex-direction: column; }

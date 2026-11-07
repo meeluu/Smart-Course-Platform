@@ -188,37 +188,37 @@ defineExpose({ generate })
 </template>
 
 <style scoped>
-.candidate-panel { margin-bottom: 14px; }
+/* 页面级间距由 .page 的 gap 统一负责，组件根节点不写外边距 */
 .candidate-hint,
 .candidate-state {
-  color: #5f5e5a;
+  color: #65716c;
   line-height: 1.65;
   font-size: 12.5px;
 }
 .candidate-state {
   margin: 10px 0;
   padding: 8px 10px;
-  background: #f4f3ec;
-  border: 1px solid #e4e2da;
+  background: #f8faf8;
+  border: 1px solid #e3e7e4;
   border-radius: 8px;
 }
 .candidate-state-error {
-  background: #FAEEDA;
-  border-color: #FAC775;
-  color: #633806;
+  background: #fbf3e4;
+  border-color: #e8d3a8;
+  color: #6e4a08;
 }
 .candidate-actions { margin: 10px 0; }
 .candidate-card {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px dashed #efeee9;
+  border-top: 1px solid var(--line-soft);
 }
 .candidate-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .candidate-title-row h3 { margin: 0; font-size: 14px; }
-.candidate-expired { color: #854F0B; font-size: 11.5px; }
-.candidate-card > p { margin: 6px 0; color: #5f5e5a; font-size: 12.5px; line-height: 1.65; }
-.candidate-section { margin-top: 8px; color: #5f5e5a; font-size: 12.5px; line-height: 1.65; }
+.candidate-expired { color: #8a5a00; font-size: 12.5px; }
+.candidate-card > p { margin: 6px 0; color: #65716c; font-size: 12.5px; line-height: 1.65; }
+.candidate-section { margin-top: 8px; color: #65716c; font-size: 12.5px; line-height: 1.65; }
 .candidate-section ul { margin: 4px 0 0; padding-left: 18px; }
 .candidate-section li { margin: 3px 0; }
-.candidate-section small { display: block; color: #888780; font-size: 11.5px; }
+.candidate-section small { display: block; color: #8b968f; font-size: 12.5px; }
 </style>

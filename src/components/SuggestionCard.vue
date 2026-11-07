@@ -39,9 +39,9 @@ const SOURCE_TEXT: Record<RecommendationSource, string> = {
 }
 
 const SOURCE_STYLE: Record<RecommendationSource, string> = {
-  model: 'background:#EEEDFE;color:#3C3489;border:1px solid #CECBF6;',
-  fallback: 'background:#FAEEDA;color:#854F0B;border:1px solid #FAC775;',
-  'local-rule': 'background:#f1efe8;color:#5f5e5a;border:1px solid #d3d1c7;',
+  model: 'background:var(--accent-soft);color:var(--accent-deep);border:1px solid var(--accent-line);',
+  fallback: 'background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line);',
+  'local-rule': 'background:var(--surface-3);color:var(--ink-3);border:1px solid var(--line-soft);',
 }
 
 const sourceLabel = computed(() => SOURCE_TEXT[props.suggestion.source])
@@ -126,73 +126,42 @@ const basisCount = computed(() => props.evidence.length + props.doubts.length)
 </template>
 
 <style scoped>
-.basis {
-  margin-top: 10px;
-  border-top: 1px dashed #e3e2dd;
-  padding-top: 8px;
-}
+.step-card { padding: 18px 0; border-top: 1px solid var(--line-soft); }
+.step-card:first-child { border-top: 0; padding-top: 0; }
 
+.sc-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sc-no {
+  width: 22px; height: 22px; border-radius: 50%; flex: none;
+  background: var(--accent-soft); color: var(--accent-deep);
+  font-size: 12px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center;
+}
+.sc-title { flex: 1; min-width: 0; font-size: 15.5px; font-weight: 600; line-height: 1.45; }
+.sc-owner { flex: none; }
+
+.sc-why { margin-top: 8px; font-size: 13.5px; line-height: 1.7; color: var(--ink-2); }
+.sc-why b { color: var(--ink); font-weight: 600; }
+.sc-done { margin-top: 6px; font-size: 13.5px; line-height: 1.7; color: var(--ink-3); }
+.sc-done::before { content: "完成标准："; color: var(--ink-2); font-weight: 500; }
+.sc-actions { margin-top: 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+
+.basis { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .basis > summary {
-  cursor: pointer;
-  font-size: 12px;
-  color: #5f5e5a;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  cursor: pointer; font-size: 12.5px; color: var(--ink-3);
+  list-style: none; display: flex; align-items: center; gap: 4px;
 }
-
-.basis > summary::-webkit-details-marker {
-  display: none;
-}
-
-.basis > summary::before {
-  content: '▸';
-  color: #534ab7;
-  font-size: 11px;
-}
-
-.basis[open] > summary::before {
-  content: '▾';
-}
+.basis > summary::-webkit-details-marker { display: none; }
+.basis > summary::before { content: '▸'; color: var(--accent); font-size: 11px; }
+.basis[open] > summary::before { content: '▾'; }
 
 .basis-body {
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: #f8f7f4;
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  margin-top: 8px; padding: 10px 12px;
+  background: var(--surface-2); border-radius: var(--r-sm);
+  display: flex; flex-direction: column; gap: 8px;
 }
+.basis-label { font-size: 12px; font-weight: 600; color: var(--accent); margin-bottom: 2px; }
+.basis-item { font-size: 12.5px; color: var(--ink-2); line-height: 1.65; }
+.basis-time { color: var(--ink-4); margin-right: 6px; }
 
-.basis-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #534ab7;
-  margin-bottom: 2px;
-}
-
-.basis-item {
-  font-size: 12px;
-  color: #444441;
-  line-height: 1.6;
-}
-
-.basis-time {
-  color: #888780;
-  margin-right: 6px;
-}
-
-.hint {
-  font-size: 11.5px;
-  color: #888780;
-  line-height: 1.6;
-  align-self: center;
-}
-
-.btn:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
+.hint { font-size: 12.5px; color: var(--ink-3); line-height: 1.6; align-self: center; }
 </style>

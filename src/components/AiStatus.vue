@@ -27,79 +27,42 @@ const emit = defineEmits<{ retry: [] }>()
 
 <style scoped>
 .ai-status {
-  border: 1px solid #AFA9EC;
-  border-radius: 10px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  color: #3C3489;
-  background: linear-gradient(90deg, #EEEDFE, #E6F1FB);
+  display: grid; gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  margin-bottom: 16px;
 }
-
-.ai-status.is-fallback {
-  color: #854F0B;
-  border-color: #FAC775;
-  background: #FAEEDA;
-}
-
-.ai-status.is-neutral {
-  color: #5f5e5a;
-  border-color: #d3d1c7;
-  background: #f8f7f4;
-}
-
-.ai-status.is-loading {
-  color: #0C447C;
-  border-color: #B5D4F4;
-  background: #E6F1FB;
-}
-
-.ai-status.is-model {
-  color: #3C3489;
-}
-
-.ai-status.is-local-rule {
-  color: #5f5e5a;
-  border-color: #d3d1c7;
-  background: #f1efe8;
-}
-
-.ai-status.is-error {
-  color: #5f5e5a;
-  border-color: #d3d1c7;
-  background: #f8f7f4;
-}
-
-.ai-status-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
+.ai-status-head { display: flex; align-items: center; gap: 8px; flex: none; }
 .ai-status-tag {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 12px; line-height: 1; padding: 5px 10px;
+  border-radius: var(--r-pill);
+  background: var(--surface); color: var(--ink-3);
+  white-space: nowrap;
 }
+.ai-status-message { margin: 0; font-size: 14px; line-height: 1.75; color: var(--ink-2); }
+.ai-status-action { justify-self: start; }
+
+.ai-status.is-loading { background: var(--accent-soft); }
+.ai-status.is-loading .ai-status-tag { background: #fff; color: var(--accent-deep); }
+.ai-status.is-loading .ai-status-message { color: var(--accent-deep); }
+
+.ai-status.is-fallback { background: var(--warn-soft); }
+.ai-status.is-fallback .ai-status-tag { background: #fff; color: var(--warn); }
+.ai-status.is-fallback .ai-status-message { color: var(--warn); }
+
+.ai-status.is-error { background: var(--danger-soft); }
+.ai-status.is-error .ai-status-tag { background: #fff; color: var(--danger); }
+.ai-status.is-error .ai-status-message { color: var(--danger); }
+
+.ai-status.is-local-rule { background: var(--surface-3); }
 
 .ai-status-spinner {
-  width: 12px;
-  height: 12px;
-  border: 2px solid currentColor;
+  width: 12px; height: 12px;
+  border: 2px solid var(--accent);
   border-right-color: transparent;
   border-radius: 50%;
-  animation: ai-spin 0.8s linear infinite;
+  animation: ai-spin .8s linear infinite;
 }
-
-.ai-status-message {
-  margin-top: 6px;
-  font-size: 12.5px;
-  line-height: 1.6;
-}
-
-.ai-status-action {
-  margin-top: 10px;
-}
-
-@keyframes ai-spin {
-  to { transform: rotate(360deg); }
-}
+@keyframes ai-spin { to { transform: rotate(360deg); } }
 </style>

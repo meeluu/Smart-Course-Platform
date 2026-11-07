@@ -156,46 +156,60 @@ const inRequest = computed<ProjectProfile | null>(() => store.projectProfile)
 
 <template>
   <form class="profile-form" :class="{ wide: props.layout === 'wide' }" @submit.prevent="save">
-    <label for="profile-goal">项目目标 <small>（一句话说明要解决什么）</small></label>
-    <textarea
-      id="profile-goal"
-      v-model="draft.goal"
-      maxlength="300"
-      placeholder="例如：识别西北太平洋的海洋锋面并评估其对渔场的影响"
-    ></textarea>
+    <div class="field-grid">
+      <div class="field">
+        <label for="profile-goal">项目目标 <small>（一句话说明要解决什么）</small></label>
+        <textarea
+          id="profile-goal"
+          v-model="draft.goal"
+          maxlength="300"
+          placeholder="例如：识别西北太平洋的海洋锋面并评估其对渔场的影响"
+        ></textarea>
+      </div>
 
-    <label for="profile-outcome">预期产出 <small>（交付物，能验收的那种）</small></label>
-    <textarea
-      id="profile-outcome"
-      v-model="draft.expectedOutcome"
-      maxlength="300"
-      placeholder="例如：一页方法对比表 + 可交互原型 + 4 页论文初稿"
-    ></textarea>
+      <div class="field">
+        <label for="profile-outcome">预期产出 <small>（交付物，能验收的那种）</small></label>
+        <textarea
+          id="profile-outcome"
+          v-model="draft.expectedOutcome"
+          maxlength="300"
+          placeholder="例如：一页方法对比表 + 可交互原型 + 4 页论文初稿"
+        ></textarea>
+      </div>
 
-    <label for="profile-members">成员姓名 <small>（用顿号或逗号分隔）</small></label>
-    <input id="profile-members" v-model="draft.memberText" placeholder="张三、李四、王五" />
+      <div class="field">
+        <label for="profile-members">成员姓名 <small>（用顿号或逗号分隔）</small></label>
+        <input id="profile-members" v-model="draft.memberText" placeholder="张三、李四、王五" />
+      </div>
 
-    <label for="profile-period">研究周期</label>
-    <input id="profile-period" v-model="draft.researchPeriod" maxlength="100" placeholder="例如：2026 年 9 月至 12 月" />
+      <div class="field">
+        <label for="profile-period">研究周期</label>
+        <input id="profile-period" v-model="draft.researchPeriod" maxlength="100" placeholder="例如：2026 年 9 月至 12 月" />
+      </div>
 
-    <label for="profile-scope">项目范围 <small>（已确定要覆盖的部分）</small></label>
-    <textarea
-      id="profile-scope"
-      v-model="draft.scope"
-      maxlength="300"
-      placeholder="例如：仅西北太平洋，时间范围 2015-2024"
-    ></textarea>
+      <div class="field">
+        <label for="profile-scope">项目范围 <small>（已确定要覆盖的部分）</small></label>
+        <textarea
+          id="profile-scope"
+          v-model="draft.scope"
+          maxlength="300"
+          placeholder="例如：仅西北太平洋，时间范围 2015-2024"
+        ></textarea>
+      </div>
 
-    <label for="profile-out">暂不处理 <small>（先划清边界，避免越做越散）</small></label>
-    <textarea
-      id="profile-out"
-      v-model="draft.outOfScope"
-      maxlength="300"
-      placeholder="例如：全球海域、生物化学耦合过程"
-    ></textarea>
+      <div class="field">
+        <label for="profile-out">暂不处理 <small>（先划清边界，避免越做越散）</small></label>
+        <textarea
+          id="profile-out"
+          v-model="draft.outOfScope"
+          maxlength="300"
+          placeholder="例如：全球海域、生物化学耦合过程"
+        ></textarea>
+      </div>
+    </div>
 
-    <div class="form-actions">
-      <button class="submit" type="submit" :disabled="saving">
+    <div class="form-actions profile-foot">
+      <button class="btn primary" type="submit" :disabled="saving">
         {{ saving ? '保存中…' : '保存项目资料' }}
       </button>
       <p v-if="savedHint" class="hint ok">{{ savedHint }}</p>
@@ -214,101 +228,19 @@ const inRequest = computed<ProjectProfile | null>(() => store.projectProfile)
 </template>
 
 <style scoped>
-/* 宽表单：「项目资料」标签页用主体宽度，输入区不缩在窄栏里 */
-.profile-form.wide {
-  max-width: 880px;
-}
+/* 字段两列排布：宽屏两列、窄屏自动一列；控件样式全部交给全局，避免两套输入框 */
+.field-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4) var(--s5); }
+.profile-form.wide .field-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.field { min-width: 0; }
+.field label { margin: 0 0 6px; }
+.field textarea { min-height: 52px; }
 
-.profile-form.wide textarea {
-  min-height: 60px;
-  font-size: 13px;
-}
+.profile-foot { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s5); }
+.profile-foot .hint { margin: 0; }
+.hint.ok { color: var(--ok); }
+.hint.error { color: var(--danger); }
 
-.profile-form.wide input {
-  font-size: 13px;
-}
-
-.profile-form.wide button.submit {
-  width: auto;
-  min-width: 168px;
-  padding: 10px 22px;
-}
-
-.profile-form label {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 600;
-  margin: 12px 0 5px;
-  color: #444441;
-}
-
-.profile-form label:first-child {
-  margin-top: 0;
-}
-
-.profile-form label small {
-  font-weight: 400;
-  color: #888780;
-}
-
-.profile-form textarea,
-.profile-form input {
-  width: 100%;
-  border: 1px solid #d3d1c7;
-  border-radius: 8px;
-  padding: 7px 10px;
-  font-size: 12.5px;
-  font-family: inherit;
-  outline: none;
-  box-sizing: border-box;
-}
-
-.profile-form textarea {
-  resize: vertical;
-  min-height: 48px;
-}
-
-.profile-form textarea:focus,
-.profile-form input:focus {
-  border-color: #378ADD;
-}
-
-.form-actions {
-  margin-top: 14px;
-}
-
-.profile-form button.submit {
-  width: 100%;
-  padding: 9px;
-  background: #1D9E75;
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.profile-form button.submit:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
-.hint {
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: #5f5e5a;
-  margin-top: 8px;
-}
-
-.hint.ok {
-  color: #0F6E56;
-  background: #E1F5EE;
-  border: 1px solid #9FE1CB;
-  border-radius: 8px;
-  padding: 7px 10px;
-}
-
-.hint.error {
-  color: #854F0B;
+@media (max-width: 900px) {
+  .profile-form.wide .field-grid { grid-template-columns: minmax(0, 1fr); }
 }
 </style>

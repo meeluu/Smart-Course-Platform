@@ -80,8 +80,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.onboarding { margin-bottom: 16px; }
-.onboarding-tag { background: #EEEDFE; color: #3C3489; border: 1px solid #CECBF6; }
+.onboarding-tag { background: var(--accent-soft); color: var(--accent-deep); border: 1px solid var(--accent-line); }
 .onboarding-skip { margin-left: auto; }
 .onboarding-steps { display: grid; gap: 12px; list-style: none; }
 .onboarding-steps li { display: flex; gap: 10px; align-items: flex-start; }
@@ -90,9 +89,9 @@ onMounted(() => {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: #EEEDFE;
-  border: 1px solid #CECBF6;
-  color: #3C3489;
+  background: #eef2f7;
+  border: 1px solid #d3dee9;
+  color: #0e3e73;
   font-size: 12px;
   font-weight: 600;
   display: flex;
@@ -101,9 +100,9 @@ onMounted(() => {
   margin-top: 1px;
 }
 .onboarding-steps h3 { font-size: 13.5px; font-weight: 600; line-height: 1.5; }
-.onboarding-steps p { font-size: 12.5px; color: #5f5e5a; line-height: 1.7; margin-top: 2px; }
+.onboarding-steps p { font-size: 12.5px; color: #65716c; line-height: 1.7; margin-top: 2px; }
 .onboarding-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
-.onboarding-note { font-size: 11.5px; color: #888780; line-height: 1.6; }
+.onboarding-note { font-size: 12.5px; color: #8b968f; line-height: 1.6; }
 @media (max-width: 520px) {
   .onboarding-actions { align-items: stretch; flex-direction: column; }
   .onboarding-actions .btn { width: 100%; }
