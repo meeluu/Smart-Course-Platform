@@ -182,9 +182,9 @@ INVITE_CODE_SHA256=$HASH
 CFG
 
 # 2) 依赖（服务器原本没有 server/node_modules；better-sqlite3 预编译下载超时，改源码编译）
-#    注意：课程平台服务器公网 IP 是 119.255.238.113（主机名 sinnet）。
-#    不要与心弦英文版 Chordheart 的服务器（43.157.42.32）混淆——两台机器！
-scp server/package.json server/package-lock.json w-4090@119.255.238.113:/home/w-4090/wzh-jhl/backend/
+#    注意：课程平台服务器主机名 sinnet；公网 IP 见本地私有运维记录，不要写进公开仓库。
+#    不要与心弦英文版 Chordheart 的服务器混淆——两台不同的机器，IP 也不同！
+scp server/package.json server/package-lock.json w-4090@<host>:/home/w-4090/wzh-jhl/backend/
 mkdir -p /home/w-4090/.deploy-cache/node-gyp
 cd /home/w-4090/wzh-jhl/backend
 XDG_CACHE_HOME=/home/w-4090/.deploy-cache \
@@ -198,8 +198,8 @@ node -e "import('better-sqlite3').then(()=>console.log('native ok'))"
 $env:VITE_API_BASE_URL="https://api.xinxian-music.xyz"; npm run build; Remove-Item Env:VITE_API_BASE_URL
 
 # 4) 上传：先传 dist.new，验货，再切换
-scp -r server/dist  w-4090@119.255.238.113:/home/w-4090/wzh-jhl/backend/dist.new
-scp -r dist\.       w-4090@119.255.238.113:/home/w-4090/wzh-jhl/frontend/
+scp -r server/dist  w-4090@<host>:/home/w-4090/wzh-jhl/backend/dist.new
+scp -r dist\.       w-4090@<host>:/home/w-4090/wzh-jhl/frontend/
 
 # 5) 切换（关键：先验货，失败要能中止）
 cd /home/w-4090/wzh-jhl/backend
