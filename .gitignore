@@ -5,6 +5,13 @@ node_modules_legacy_vue2
 dist-ssr
 *.log
 
+# Windows 保留设备名误写文件（vitest 曾把报告写进 NUL，删不掉只能无视）
+NUL
+
+# 本地工具目录（验收截图、临时产物）
+.taste-skill/
+vitest-report.json
+
 # 本地环境变量
 .env
 .env.local
