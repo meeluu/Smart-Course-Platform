@@ -18,7 +18,7 @@ import {
   type EffectiveStage,
   type ProgressRow,
 } from './domain.js'
-import { V3Error, invalidInput } from './errors.js'
+import { V3Error, invalidInput, V3_CONTRACT_VERSION } from './errors.js'
 import {
   bodyReadError,
   parseLimit,
@@ -271,7 +271,7 @@ export async function handleProgressList(
   const nextCursor = rows.length > limit && items.length > 0 ? encodeCursor(items[items.length - 1] as ProgressRow) : null
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: { progress: items.map(toProgressDto), nextCursor },

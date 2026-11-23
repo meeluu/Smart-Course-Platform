@@ -1,3 +1,5 @@
+import { requireAuth } from './v3/auth.js'
+import { loadProject } from './v3/domain.js'
 import { createServer, type Server } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -214,6 +216,12 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
       ...(deps.v3 ?? {}),
       candidateProvider: provider,
     })
+  function authorizeProject(req: import('node:http').IncomingMessage, projectId: string): void {
+    const db = v3Runtime.getDb()
+    const auth = requireAuth(db, req, v3Runtime.now())
+    loadProject(db, auth.user.user_id, projectId)
+  }
+
   const validateMilestoneContext = createMilestoneContextValidator(v3Runtime)
 
   const resolveConfirmedMaterials = (
@@ -228,12 +236,14 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
   const handleAdvisor = createAdvisorHandler({
     service: advisorService,
     logger,
+    authorizeProject,
     validateMilestoneContext,
     resolveConfirmedMaterials,
   })
   const handleAdvisorChat = createAdvisorChatHandler({
     service: advisorService,
     logger,
+    authorizeProject,
     validateMilestoneContext,
     resolveConfirmedMaterials,
     db: () => v3Runtime.getDb(),
@@ -271,7 +281,7 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
         if (await handleMaterials(req, res)) return
         if (await handleMaterialsUnderstanding(req, res)) return
         if (await handleMaterialsUnderstandingV3(req, res)) return
-        if (await handleV3Request(req, res, v3Runtime)) return
+        if (await handleV3Request(req, res, v3Runtime, materialsService)) return
         sendJson(res, 404, { status: 'error', message: '接口不存在' })
       })
       .catch((error: unknown) => {

@@ -26,7 +26,6 @@ export function v1ProjectRaw(overrides: Record<string, unknown> = {}): Record<st
       { t: '数据获取与预处理', s: 'todo', p: 0, sub: '未开始' },
     ],
     papers: [],
-    weekly: [0, 1, 0, 0],
     materials: [{ name: '实验手册.pdf', type: '实验手册' }],
     chat: [],
     aiPapers: [],

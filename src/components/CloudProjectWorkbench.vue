@@ -37,6 +37,7 @@ const currentTasks = computed(() =>
 )
 /** 没有挂阶段的任务：不主动显示就会“建完就消失” */
 const unassignedTasks = computed(() => tasks.value.filter((task) => task.milestoneId === null))
+const showAllRecords = ref(false)
 const currentMilestoneKey = computed(() => currentMilestone.value?.milestoneId ?? null)
 /** 没有阶段时（空白项目）进展/证据挂在 null 上，仍要显示，否则「记完就消失」 */
 const matchesCurrentStage = (milestoneId: string | null): boolean =>
@@ -47,21 +48,21 @@ const matchesCurrentStage = (milestoneId: string | null): boolean =>
 const currentEvidence = computed(() =>
   cloud.evidence.filter(
     (item) => item.status === 'active' && (
-      matchesCurrentStage(item.milestoneId) ||
+      showAllRecords.value || matchesCurrentStage(item.milestoneId) ||
       currentTasks.value.some((task) => task.taskId === item.taskId)
     ),
   ),
 )
 const currentProgress = computed(() =>
   cloud.progress
-    .filter((item) => item.status === 'active' && matchesCurrentStage(item.milestoneId))
+    .filter((item) => item.status === 'active' && (showAllRecords.value || matchesCurrentStage(item.milestoneId)))
     .slice()
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
 )
 /** 被更正的旧进展：正文保留，只在历史区展示，不再算作当前进展（契约 22.4） */
 const correctedProgress = computed(() =>
   cloud.progress
-    .filter((item) => item.status === 'superseded' && matchesCurrentStage(item.milestoneId))
+    .filter((item) => item.status === 'superseded' && (showAllRecords.value || matchesCurrentStage(item.milestoneId)))
     .slice()
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
 )
@@ -188,6 +189,7 @@ function restoreDraft(projectId: string): void {
 watch(
   () => project.value?.projectId ?? null,
   (projectId, previousProjectId) => {
+    showAllRecords.value = false
     if (previousProjectId !== null && previousProjectId !== undefined) saveDraft(previousProjectId)
     if (projectId !== null) restoreDraft(projectId)
   },
@@ -941,6 +943,10 @@ defineExpose({ startCreate })
 
       <!-- ======================================================== 记录 -->
       <div v-if="show('records')" class="stack">
+        <label class="hint">
+          <input v-model="showAllRecords" type="checkbox" />
+          查看所有阶段的记录
+        </label>
         <section class="card">
           <div class="card-h">
             工作记录
@@ -1030,7 +1036,7 @@ defineExpose({ startCreate })
               </div>
             </form>
 
-            <p v-if="!currentProgress.length" class="empty">当前阶段还没有进展。写一句「这次推进了什么」，下次打开就知道从哪继续。</p>
+            <p v-if="!currentProgress.length" class="empty">{{ showAllRecords ? '这个项目还没有进展。' : '当前阶段还没有进展。' }} 写一句「这次推进了什么」，下次打开就知道从哪继续。</p>
 
             <details v-if="correctedProgress.length" class="corrected-history">
               <summary>已更正的进展（{{ correctedProgress.length }} 条，正文保留）</summary>

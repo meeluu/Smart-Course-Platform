@@ -14,7 +14,7 @@ import {
   toProjectListItem,
   type ProjectRow,
 } from './domain.js'
-import { V3Error, invalidInput } from './errors.js'
+import { V3Error, invalidInput, V3_CONTRACT_VERSION } from './errors.js'
 import {
   bodyReadError,
   queryParam,
@@ -62,7 +62,7 @@ export async function handleProjectList(
     .all(auth.user.user_id, includeArchived ? 1 : 0) as ProjectRow[]
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId: null,
     projectRevision: null,
     data: { projects: rows.map((row) => toProjectListItem(db, row)) },
@@ -140,14 +140,15 @@ export async function handleProjectGet(
   runtime: V3Runtime,
   auth: AuthContext,
   projectId: string,
+  includeArchivedMilestones = false,
 ): Promise<void> {
   const db = runtime.getDb()
   const project = loadProject(db, auth.user.user_id, projectId)
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
-    data: { project: toProjectDto(db, project) },
+    data: { project: toProjectDto(db, project, { includeArchivedMilestones }) },
   })
 }
 
@@ -204,7 +205,7 @@ export async function handleProjectPatch(
     const payload = successBody(envelope.requestId, projectId, {
       projectRevision: revision,
       replayed: false,
-      data: { project: toProjectDto(db, updated) },
+      data: { project: toProjectDto(db, updated, { includeArchivedMilestones: true }) },
     })
     saveIdempotent(db, userId, envelope.idempotencyKey, fingerprint, 200, payload, nowText)
     return payload

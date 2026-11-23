@@ -191,7 +191,7 @@ function switchProject(event: Event) {
   font-size: 12px; font-weight: 600;
 }
 .ms-done { background: var(--ok-soft); color: var(--ok); }
-.ms-cur { background: var(--accent); color: #fff; }
+.ms-cur { background: var(--accent); color: var(--on-accent); }
 .ms-todo { background: var(--surface-3); color: var(--ink-4); }
 .ms-main { flex: 1; min-width: 0; }
 .ms-name { font-size: 14px; font-weight: 500; line-height: 1.5; overflow-wrap: anywhere; }

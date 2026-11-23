@@ -1,3 +1,4 @@
+import type { MaterialsService } from '../materials/understanding.js'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { handleLogin, handleLogout, handleMe, handleRegister, requireAuth } from './auth.js'
 import {
@@ -36,6 +37,7 @@ import {
 } from './projects.js'
 import {
   handleConfirmAllDraft,
+  handleGenerateMaterialDraft,
   handleDraftItemAction,
   type DraftAction,
 } from './drafts.js'
@@ -99,6 +101,7 @@ export async function handleV3Request(
   req: IncomingMessage,
   res: ServerResponse,
   runtime: V3Runtime,
+  materialsService: MaterialsService,
 ): Promise<boolean> {
   const url = new URL(req.url ?? '/', 'http://localhost')
   const pathname = url.pathname
@@ -186,7 +189,9 @@ export async function handleV3Request(
     const rest = segments.slice(3).map(decodeSegment)
 
     if (rest.length === 0) {
-      if (method === 'GET') await handleProjectGet(res, runtime, auth, projectId)
+      if (method === 'GET') {
+        await handleProjectGet(res, runtime, auth, projectId, url.searchParams.get('includeArchivedMilestones') === 'true')
+      }
       else if (method === 'PATCH') await handleProjectPatch(req, res, runtime, auth, projectId)
       else throw new V3Error('RESOURCE_NOT_FOUND')
       return true
@@ -358,6 +363,11 @@ export async function handleV3Request(
 
       if (rest[2] !== 'understanding') {
         throw new V3Error('RESOURCE_NOT_FOUND')
+      }
+      if (rest[3] === 'generate' && rest.length === 4) {
+        assertMethod(method, 'POST')
+        await handleGenerateMaterialDraft(req, res, runtime, auth, projectId, materialId, materialsService)
+        return true
       }
       if (rest[3] === 'confirm-all' && rest.length === 4) {
         assertMethod(method, 'POST')

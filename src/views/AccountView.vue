@@ -48,13 +48,6 @@ async function logout(): Promise<void> {
   if (!result.ok) authError.value = result.message
 }
 
-async function useCloud(): Promise<void> {
-  platform.useCloudSource()
-  if (platform.cloudProject === null && platform.cloudProjects.length > 0) {
-    await platform.selectCloudProject(platform.cloudProjects[0].projectId)
-  }
-}
-
 function useLocal(): void {
   platform.useLocalSource()
   continueLocally()
@@ -158,7 +151,7 @@ function resetOnboarding(): void {
             type="button"
             :aria-pressed="isCloud"
             :disabled="!platform.isAuthenticated"
-            @click="useCloud"
+            @click="platform.useCloudSource()"
           >
             <b>云端项目</b>
             <span v-if="platform.isAuthenticated">存到账号里，换设备登录能接着做；支持真实论文检索与 AI 建议。</span>

@@ -84,6 +84,38 @@ const showLogin = computed(
   () => platform.initialized && !platform.isAuthenticated && !localMode.value,
 )
 const showStartup = computed(() => !platform.initialized)
+const retryingProject = ref(false)
+const showProjectStatus = computed(() =>
+  route.path !== '/account' && platform.isCloudSource && platform.cloudProject === null &&
+  (platform.projectsStatus === 'loading' || platform.projectsStatus === 'error' ||
+    platform.cloudProjects.length > 0),
+)
+const projectReadError = computed(() => platform.projectsStatus === 'error'
+  ? platform.projectsError?.message ?? '项目列表暂时无法读取。'
+  : platform.cloudError?.message ?? '',
+)
+
+async function retryProject(): Promise<void> {
+  if (retryingProject.value) return
+  retryingProject.value = true
+  try {
+    if (platform.projectsStatus === 'error') {
+      const loaded = await platform.refreshCloudProjects()
+      if (!loaded.ok) return
+    }
+    if (!platform.isCloudSource) return
+    const projects = platform.cloudProjects
+    const selectedId = platform.cloudSync?.projectId
+    const target = projects.find((item) => item.projectId === selectedId) ?? projects[0]
+    if (target !== undefined) await platform.selectCloudProject(target.projectId)
+  } finally {
+    retryingProject.value = false
+  }
+}
+
+function focusMain(): void {
+  document.getElementById('main')?.focus()
+}
 const accountName = computed(() => (platform.isAuthenticated ? platform.displayName : '本地模式'))
 const accountInitial = computed(() => accountName.value.slice(0, 1))
 
@@ -95,10 +127,10 @@ const projectOptions = computed(() =>
 )
 const currentProjectValue = computed(() =>
   platform.isCloudSource
-    ? platform.cloudProject?.projectId ?? ''
+    ? platform.cloudProject?.projectId ?? platform.cloudSync?.projectId ?? projectOptions.value[0]?.value ?? ''
     : store.current?.projectId ?? '',
 )
-const hasProject = computed(() => currentProjectValue.value !== '')
+const hasProjectOptions = computed(() => projectOptions.value.length > 0)
 
 function isActive(path: string): boolean {
   return route.path === path
@@ -114,12 +146,9 @@ async function selectProject(event: Event): Promise<void> {
   store.selectProject(value)
 }
 
-async function inspectMigration(): Promise<void> {
+function inspectMigration(): void {
   const candidates = platform.detectLocalMigration()
   migrationVisible.value = candidates.length > 0
-  if (platform.cloudProject === null && platform.cloudProjects.length > 0) {
-    await platform.selectCloudProject(platform.cloudProjects[0].projectId)
-  }
 }
 
 async function migrate(projectId: string, retry = false): Promise<void> {
@@ -147,34 +176,24 @@ onMounted(() => {
 watch(
   () => platform.isAuthenticated,
   (authenticated) => {
-    if (authenticated) void inspectMigration()
+    if (authenticated) inspectMigration()
   },
 )
 
-/**
- * 刷新页面后恢复项目：
- * 会话恢复时 `isAuthenticated` 先于项目列表返回，只靠上面的 watcher 会读到空列表，
- * 结果登录着却显示「创建云端项目」。这里等列表就绪再补选第一个项目。
- */
 watch(
-  () => [
-    platform.isAuthenticated,
-    platform.isCloudSource,
-    platform.cloudProjects.length,
-    platform.cloudProject?.projectId ?? null,
-  ] as const,
-  ([authenticated, isCloud, count, currentProjectId]) => {
-    if (!authenticated || !isCloud || count === 0 || currentProjectId !== null) return
-    const first = platform.cloudProjects[0]
-    if (first === undefined) return
-    void platform.selectCloudProject(first.projectId)
+  () => [platform.isCloudSource, platform.cloudProjects[0]?.projectId] as const,
+  ([isCloud, first]) => {
+    if (isCloud && first !== undefined && platform.cloudProject === null &&
+      !platform.cloudLoading && !retryingProject.value) {
+      void platform.selectCloudProject(first)
+    }
   },
   { immediate: true },
 )
 </script>
 
 <template>
-  <a class="skip-link" href="#main">跳到主要内容</a>
+  <a class="skip-link" href="#main" @click.prevent="focusMain">跳到主要内容</a>
 
   <LoginView v-if="showLogin" />
 
@@ -190,7 +209,7 @@ watch(
         </RouterLink>
 
         <div class="header-mid">
-          <div v-if="hasProject" class="project-switch">
+          <div v-if="hasProjectOptions" class="project-switch">
             <span class="ps-dot" :class="{ local: !platform.isCloudSource }" aria-hidden="true"></span>
             <span class="sr-only">当前项目</span>
             <select :value="currentProjectValue" aria-label="切换当前项目" @change="selectProject">
@@ -199,13 +218,13 @@ watch(
               </option>
             </select>
           </div>
-          <RouterLink v-else-if="platform.isAuthenticated" to="/" class="project-switch empty">
+          <RouterLink v-else-if="platform.isAuthenticated && platform.projectsStatus === 'ready' && platform.isCloudSource" to="/" class="project-switch empty">
             还没有项目，去创建一个
           </RouterLink>
         </div>
 
         <div class="header-right">
-          <RouterLink to="/account" class="account-btn">
+          <RouterLink to="/account" class="account-btn" :aria-label="'账号与数据，' + accountName">
             <span class="account-avatar" aria-hidden="true">{{ accountInitial }}</span>
             <span class="account-name">{{ accountName }}</span>
             <span v-if="platform.isAuthenticated" class="tag" :class="platform.isCloudSource ? 'accent' : ''">
@@ -258,7 +277,18 @@ watch(
       />
       <!-- 引导只挂在总览：进到其它页说明已经会用，不再重复打扰 -->
       <OnboardingGuide v-if="platform.isAuthenticated && route.path === '/'" />
-      <RouterView />
+      <div v-if="!showStartup && showProjectStatus" class="card">
+        <div class="card-b">
+          <p v-if="retryingProject || platform.cloudLoading || platform.projectsStatus === 'loading' || !projectReadError" role="status">
+            正在读取云端项目…
+          </p>
+          <template v-else>
+            <p role="alert">云端项目暂时无法读取。{{ projectReadError }}</p>
+            <button class="btn" type="button" @click="retryProject">重试读取项目</button>
+          </template>
+        </div>
+      </div>
+      <RouterView v-else-if="!showStartup" />
     </main>
   </template>
 

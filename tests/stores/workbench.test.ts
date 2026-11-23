@@ -197,7 +197,6 @@ describe('空白项目：createProject 只设置名称，不注入任何内容',
     expect(project.evidence).toEqual([])
     expect(project.doubts).toEqual([])
     expect(project.aiPapers).toEqual([])
-    expect(project.weekly).toEqual([0, 0, 0, 0])
   })
 
   it('自定义项目同样是空白内容，banner 是通用提示', () => {
@@ -675,7 +674,6 @@ describe('submitEvidence：记录进展与确认完成', () => {
     expect(result).toMatchObject({ ok: false, code: 'INVALID_INPUT' })
     expect(project.tasks[0]?.status).toBe('todo')
     expect(project.evidenceRecords).toHaveLength(0)
-    expect(project.weekly.at(-1)).toBe(0)
     expect(project.projectRevision).toBe(revisionBefore)
   })
 
@@ -805,7 +803,6 @@ describe('submitEvidence：记录进展与确认完成', () => {
     expect(result).toMatchObject({ ok: false, code: 'STORAGE_FULL' })
     expect(project.evidenceRecords).toHaveLength(0)
     expect(project.doubtRecords).toHaveLength(1)
-    expect(project.weekly.at(-1)).toBe(0)
     expect(project.projectRevision).toBe(revisionBefore)
   })
 
@@ -857,7 +854,6 @@ describe('submitEvidence：submissionId 幂等', () => {
     const stateAfterFirst = {
       evidence: project.evidenceRecords.length,
       doubts: project.doubtRecords.length,
-      weekly: project.weekly.at(-1) ?? 0,
       revision: project.projectRevision,
     }
 
@@ -869,7 +865,6 @@ describe('submitEvidence：submissionId 幂等', () => {
     expect(second.data.deduplicated).toBe(true)
     expect(project.evidenceRecords).toHaveLength(stateAfterFirst.evidence)
     expect(project.doubtRecords).toHaveLength(stateAfterFirst.doubts)
-    expect(project.weekly.at(-1)).toBe(stateAfterFirst.weekly)
     expect(project.projectRevision).toBe(stateAfterFirst.revision)
     // 幂等命中不新增疑问
     expect(second.data.doubtId).toBeNull()

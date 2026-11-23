@@ -14,6 +14,7 @@ import {
   parseMaterialUploadRequest,
   parseMaterialsUnderstandingRequest,
 } from '../materials/validation.js'
+import { BodyTooLargeError, readRequestBody } from '../v3/http.js'
 import { sendJson } from './health.js'
 
 /**
@@ -36,39 +37,6 @@ export interface MaterialsRouteOptions {
   uploadMaxBodyBytes?: number
   /** 理解请求体上限，默认 256 KB */
   understandingMaxBodyBytes?: number
-}
-
-class BodyTooLargeError extends Error {
-  constructor() {
-    super('请求体超过上限')
-    this.name = 'BodyTooLargeError'
-  }
-}
-
-/** 按上限读取请求体；超限时停止累积，读完后再报错（与建议接口同一策略） */
-function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let size = 0
-    let overflow = false
-
-    req.on('data', (chunk: Buffer) => {
-      size += chunk.length
-      if (size > maxBytes) {
-        overflow = true
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      if (overflow) {
-        reject(new BodyTooLargeError())
-        return
-      }
-      resolve(Buffer.concat(chunks).toString('utf8'))
-    })
-    req.on('error', (error: Error) => reject(error))
-  })
 }
 
 function toDetail(error: unknown): string {
@@ -97,17 +65,19 @@ function sendFailure(
 }
 
 /** 读请求体 + 解析 JSON；返回 null 表示已经写过错误响应 */
+const BODY_READ_FAILED = Symbol('body read failed')
+
 async function readJsonBody(
   req: IncomingMessage,
   res: ServerResponse,
   maxBodyBytes: number,
   logger: AdvisorLogger,
-): Promise<unknown | null> {
+): Promise<unknown> {
   const contentType = String(req.headers['content-type'] ?? '')
   if (!/^application\/json\s*(;|$)/i.test(contentType)) {
     logger.warn('Content-Type 不合法', { contentType })
     sendFailure(res, 'INVALID_INPUT', null, 'Content-Type 必须是 application/json')
-    return null
+    return BODY_READ_FAILED
   }
 
   let rawText: string
@@ -117,11 +87,11 @@ async function readJsonBody(
     if (error instanceof BodyTooLargeError) {
       logger.warn('请求体超过上限', { maxBodyBytes })
       sendFailure(res, 'INVALID_INPUT', null, `请求体超过 ${maxBodyBytes} 字节上限`)
-      return null
+      return BODY_READ_FAILED
     }
     logger.warn('读取请求体失败', { detail: toDetail(error) })
     sendFailure(res, 'INVALID_INPUT', null, '读取请求体失败')
-    return null
+    return BODY_READ_FAILED
   }
 
   try {
@@ -129,7 +99,7 @@ async function readJsonBody(
   } catch {
     // 契约 4.5：请求无法解析时 requestId 必须为 null
     sendFailure(res, 'INVALID_INPUT', null, '请求体不是合法 JSON')
-    return null
+    return BODY_READ_FAILED
   }
 }
 
@@ -151,7 +121,7 @@ export function createMaterialsHandler(
 
     try {
       const body = await readJsonBody(req, res, maxBodyBytes, logger)
-      if (body === null) return true
+      if (body === BODY_READ_FAILED) return true
 
       const parsed = parseMaterialUploadRequest(body)
       if (!parsed.ok) {
@@ -217,7 +187,7 @@ export function createMaterialsUnderstandingHandler(
 
     try {
       const body = await readJsonBody(req, res, maxBodyBytes, logger)
-      if (body === null) return true
+      if (body === BODY_READ_FAILED) return true
 
       const parsed = parseMaterialsUnderstandingRequest(body)
       if (!parsed.ok) {

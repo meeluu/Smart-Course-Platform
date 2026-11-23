@@ -255,7 +255,9 @@ export const usePlatformStore = defineStore('platform', () => {
     projectId: string,
     options: Omit<MigrateOptions, 'userConfirmed'> = {},
   ): Promise<ActionResult<LocalMigrationResponse>> {
-    return migration.retryMigration(projectId, options)
+    const result = await migration.retryMigration(projectId, options)
+    if (result.ok && session.isAuthenticated) await session.loadProjects(options)
+    return result
   }
 
   // 页面侧直接调用 session.login/logout 时，也保持来源与登录态一致；

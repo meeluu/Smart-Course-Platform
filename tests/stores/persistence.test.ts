@@ -263,7 +263,6 @@ describe('loadPersistedState：读取与容错', () => {
       name: '旧项目',
       schemaVersion: CURRENT_SCHEMA_VERSION,
       projectRevision: 1,
-      weekly: [0, 0, 0, 0],
       tasks: [],
       evidenceRecords: [],
       doubtRecords: [],

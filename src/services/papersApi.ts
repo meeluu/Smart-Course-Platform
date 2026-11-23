@@ -4,8 +4,8 @@
  * GET /api/papers/search
  *
  * 契约要点（29.1–29.5）：
- *   1. 检索词由**服务端**组装（项目名 + 当前阶段名 + query）；客户端只传学生方向，
- *      禁止附加 projectName / currentMilestone 等字段，否则等于把检索词交给前端拼；
+ *   1. 上游检索词只取客户端传入的 `query`（服务端用 title_and_abstract.search 检索标题与摘要）；
+ *      项目名与阶段名不参与检索，禁止附加 projectName / currentMilestone 等字段；
  *   2. 响应**不是** 20.1 的 `data` 包络：`source` / `notice` / `papers` 直接在顶层；
  *   3. 上游超时 / 5xx / 限流一律 200 + `source: "fallback"` + 中文 `notice` + 空数组，
  *      此时必须保留 notice 给界面，不能当成普通零结果；

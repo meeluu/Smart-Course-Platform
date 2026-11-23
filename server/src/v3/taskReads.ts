@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http'
 import type { V3Database } from './db.js'
 import { getMilestone, getTask, loadProject, toTaskDto, type TaskRow } from './domain.js'
-import { V3Error, invalidInput } from './errors.js'
+import { V3Error, invalidInput, V3_CONTRACT_VERSION } from './errors.js'
 import { parseLimit, queryParam, sendV3Json } from './http.js'
 import type { AuthContext } from './auth.js'
 import type { V3Runtime } from './runtime.js'
@@ -115,7 +115,7 @@ export async function handleTaskList(
       : null
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: {
@@ -146,7 +146,7 @@ export async function handleTaskGet(
   }
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: { task: toTaskDto(db, task) },

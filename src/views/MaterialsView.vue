@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ProjectProfileForm from '@/components/ProjectProfileForm.vue'
 import CloudProjectWorkbench from '@/components/CloudProjectWorkbench.vue'
 import WorkbenchView from '@/views/WorkbenchView.vue'
 import { useActiveProject } from '@/composables/useActiveProject'
@@ -13,7 +14,7 @@ import { useActiveProject } from '@/composables/useActiveProject'
  */
 const router = useRouter()
 const route = useRoute()
-const { isCloud, hasProject } = useActiveProject()
+const { platform, isCloud, hasProject } = useActiveProject()
 
 /** 总览「去确认」会带上要打开的材料 */
 const focusMaterial = computed(() => {
@@ -34,7 +35,15 @@ const focusMaterial = computed(() => {
   </header>
 
   <WorkbenchView v-if="hasProject && !isCloud" section="materials" :material="focusMaterial" />
-  <CloudProjectWorkbench v-else-if="hasProject" section="materials" :focus-material="focusMaterial" />
+  <template v-else-if="platform.cloudProject">
+    <section class="card">
+      <div class="card-h">项目基本信息</div>
+      <div class="card-b">
+        <ProjectProfileForm layout="wide" :cloud-project="platform.cloudProject" />
+      </div>
+    </section>
+    <CloudProjectWorkbench section="materials" :focus-material="focusMaterial" />
+  </template>
 
   <section v-else class="card">
     <div class="card-b">

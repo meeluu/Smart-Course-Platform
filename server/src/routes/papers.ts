@@ -5,7 +5,7 @@ import type { PapersConfig } from '../config.js'
 import { papersConfig as defaultPapersConfig } from '../config.js'
 import { requireAuth } from '../v3/auth.js'
 import { loadProject } from '../v3/domain.js'
-import { invalidInput, V3Error } from '../v3/errors.js'
+import { invalidInput, V3Error, V3_CONTRACT_VERSION } from '../v3/errors.js'
 import { lookupIdempotent, requestFingerprint, saveIdempotent } from '../v3/idempotency.js'
 import type { V3Runtime } from '../v3/runtime.js'
 import { sendJson } from './health.js'
@@ -69,7 +69,7 @@ export interface Paper {
 }
 
 export interface PapersSuccessResponse {
-  contractVersion: '3.0'
+  contractVersion: V3_CONTRACT_VERSION
   requestId: string
   projectId: string
   source: 'openalex' | 'fallback'
@@ -78,7 +78,7 @@ export interface PapersSuccessResponse {
 }
 
 export interface PapersFailureResponse {
-  contractVersion: '3.0'
+  contractVersion: V3_CONTRACT_VERSION
   requestId: string | null
   code: PapersFailureCode
   message: string
@@ -148,23 +148,16 @@ function parseSearchParams(url: URL): SearchParams {
   }
 }
 
-function currentMilestoneName(runtime: V3Runtime, projectId: string, milestoneId: string | null): string | null {
-  if (milestoneId === null) return null
-  const row = runtime
-    .getDb()
-    .prepare('SELECT name FROM milestones WHERE milestone_id = ? AND project_id = ?')
-    .get(milestoneId, projectId) as { name: string } | undefined
-  return row?.name ?? null
-}
-
-/** 服务端组装最终检索词：项目名 + 当前阶段名 + 学生方向 */
-function buildSearchTerm(
-  projectName: string,
-  milestoneName: string | null,
-  query: string,
-): string {
-  return [projectName, milestoneName, query].filter((part) => part !== null && part !== '').join(' ')
-}
+/**
+ * 上游检索词只取学生输入的 query，不拼项目名 / 阶段名。
+ * ----------------------------------------------------------------------------
+ * OpenAlex 的 `search` 会把整串当成一次 fulltext.search：实测 `search=transformer`
+ * 命中 138 万条 Transformer 论文，而把中文项目名与阶段名拼进去后只剩 91 条，
+ * 且几乎全是被引 0 次的中文教育类论文——中文词主导了匹配，技术词被淹没。
+ *
+ * 改用 `title_and_abstract.search` 只在标题与摘要里匹配，排除「全文偶然提到
+ * 该词」的高引噪声；项目名与阶段名仍用于归属校验和前端上下文展示。
+ */
 
 async function readJsonSafely(response: Response): Promise<unknown> {
   try {
@@ -175,13 +168,13 @@ async function readJsonSafely(response: Response): Promise<unknown> {
 }
 
 async function fetchOpenAlexWorks(
-  searchTerm: string,
+  query: string,
   limit: number,
   config: PapersConfig,
   fetchImpl: FetchLike,
 ): Promise<OpenAlexFetchResult> {
   const url = new URL(OPENALEX_WORKS_URL)
-  url.searchParams.set('search', searchTerm)
+  url.searchParams.set('filter', `title_and_abstract.search:${query}`)
   url.searchParams.set('per-page', String(limit))
   url.searchParams.set('mailto', config.mailto ?? '')
   url.searchParams.set('select', OPENALEX_SELECT)
@@ -206,6 +199,10 @@ async function fetchOpenAlexWorks(
       }
 
       const payload = await readJsonSafely(response)
+      if (controller.signal.aborted) {
+        if (attempt === 1) continue
+        return { ok: false, reason: 'timeout', attempts: attempt }
+      }
       const results = isPlainObject(payload) ? payload.results : undefined
       if (!Array.isArray(results)) {
         return { ok: false, reason: 'invalid', attempts: attempt }
@@ -294,7 +291,7 @@ function sendPapersFailure(
   detail?: string,
 ): void {
   const body: PapersFailureResponse = {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     requestId,
     code,
     message: detail === undefined ? MESSAGE_BY_CODE[code] : `${MESSAGE_BY_CODE[code]}：${detail}`,
@@ -325,14 +322,15 @@ export function createPapersHandler(
       params = parseSearchParams(url)
       const db = options.runtime.getDb()
       const auth = requireAuth(db, req, options.runtime.now())
-      const project = loadProject(db, auth.user.user_id, params.projectId)
+      // 只做归属校验：项目名与阶段名不进入上游检索词
+      loadProject(db, auth.user.user_id, params.projectId)
 
       const fingerprint = requestFingerprint({
         method: 'GET',
         operation: 'papers.search',
         resource: params.projectId,
         body: {
-          contractVersion: '3.0',
+          contractVersion: V3_CONTRACT_VERSION,
           requestId: params.requestId,
           query: params.query,
           limit: params.limit,
@@ -361,20 +359,14 @@ export function createPapersHandler(
         return true
       }
 
-      const milestoneName = currentMilestoneName(
-        options.runtime,
-        params.projectId,
-        project.current_milestone_id,
-      )
-      const searchTerm = buildSearchTerm(project.name, milestoneName, params.query)
       const startedAt = Date.now()
-      const upstream = await fetchOpenAlexWorks(searchTerm, params.limit, config, fetchImpl)
+      const upstream = await fetchOpenAlexWorks(params.query, params.limit, config, fetchImpl)
       const durationMs = Date.now() - startedAt
 
       const responseBody: PapersSuccessResponse =
         upstream.ok === true
           ? {
-              contractVersion: '3.0',
+              contractVersion: V3_CONTRACT_VERSION,
               requestId: params.requestId,
               projectId: params.projectId,
               source: 'openalex',
@@ -382,7 +374,7 @@ export function createPapersHandler(
               papers: normalizeOpenAlexWorks(upstream.works, params.limit),
             }
           : {
-              contractVersion: '3.0',
+              contractVersion: V3_CONTRACT_VERSION,
               requestId: params.requestId,
               projectId: params.projectId,
               source: 'fallback',
@@ -393,22 +385,22 @@ export function createPapersHandler(
       logger.info?.('论文检索完成', {
         requestId: params.requestId,
         projectId: params.projectId,
-        searchTerm,
+        query: params.query,
         resultCount: responseBody.papers.length,
         durationMs,
         source: responseBody.source,
         ...(upstream.ok === true ? {} : { upstreamReason: upstream.reason }),
       })
 
-      saveIdempotent(
-        db,
-        auth.user.user_id,
-        params.requestId,
-        fingerprint,
-        200,
-        responseBody,
-        nowText,
-      )
+      if (upstream.ok) {
+        const completedAt = options.runtime.now().toISOString()
+        const completed = lookupIdempotent(db, auth.user.user_id, params.requestId, fingerprint, completedAt)
+        if (completed !== null) {
+          sendJson(res, completed.statusCode, completed.body)
+          return true
+        }
+        saveIdempotent(db, auth.user.user_id, params.requestId, fingerprint, 200, responseBody, completedAt)
+      }
       sendJson(res, 200, responseBody)
       return true
     } catch (error) {

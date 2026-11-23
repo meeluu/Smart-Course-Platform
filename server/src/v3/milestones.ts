@@ -15,7 +15,7 @@ import {
   toMilestoneDto,
   type MilestoneRow,
 } from './domain.js'
-import { V3Error, invalidInput } from './errors.js'
+import { V3Error, invalidInput, V3_CONTRACT_VERSION } from './errors.js'
 import {
   bodyReadError,
   isSqliteUniqueError,
@@ -98,7 +98,7 @@ export async function handleMilestoneList(
   })
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: {

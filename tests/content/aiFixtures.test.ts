@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { TEMPLATES, TOPICS } from '@/data/topics'
+import { TOPICS } from '@/data/topics'
+import { TEMPLATES } from '../fixtures/topicTemplates'
 import { AI_SCENARIOS } from '../fixtures/ai/scenarios'
 import { COUNTEREXAMPLES, COUNTEREXAMPLE_REQUESTS, INJECTION_MARKERS } from '../fixtures/ai/modelOutputs'
 import { parseAdvisorRequest } from '../../server/src/advisor/validation'

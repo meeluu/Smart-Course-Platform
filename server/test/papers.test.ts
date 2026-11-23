@@ -123,12 +123,43 @@ test('正常检索返回规范化论文结果', async () => {
   assert.equal(fetchCalls.length, 1)
   const upstreamUrl = new URL(fetchCalls[0] as string)
   assert.equal(upstreamUrl.origin + upstreamUrl.pathname, 'https://api.openalex.org/works')
-  assert.equal(
-    upstreamUrl.searchParams.get('search'),
-    `极端风浪分析项目 ${MILESTONE_NAME} ${QUERY}`,
-  )
+  assert.equal(upstreamUrl.searchParams.get('filter'), `title_and_abstract.search:${QUERY}`)
+  assert.equal(upstreamUrl.searchParams.get('search'), null)
   assert.equal(upstreamUrl.searchParams.get('per-page'), '2')
   assert.equal(upstreamUrl.searchParams.get('mailto'), OPENALEX_MAILTO)
+})
+
+/**
+ * 回归：曾把「项目名 + 阶段名 + query」拼成一个 fulltext.search，
+ * 中文项目名主导匹配，搜 transformer 返回的全是无关中文论文。
+ */
+test('检索词只含学生方向，不拼项目名与阶段名', async () => {
+  fetchCalls = []
+  responder = async () => openAlexResponse([openAlexWork()])
+
+  const { status } = await search({ query: 'transformer' })
+
+  assert.equal(status, 200)
+  const upstreamUrl = new URL(fetchCalls[0] as string)
+  const filter = upstreamUrl.searchParams.get('filter') ?? ''
+  assert.equal(filter, 'title_and_abstract.search:transformer')
+  assert.ok(!filter.includes('极端风浪分析项目'))
+  assert.ok(!filter.includes(MILESTONE_NAME))
+  assert.equal(upstreamUrl.searchParams.get('search'), null)
+})
+
+test('query 含冒号与逗号时检索词原样传给上游', async () => {
+  fetchCalls = []
+  responder = async () => openAlexResponse([])
+
+  const { status } = await search({ query: 'wave height: forecasting, LSTM' })
+
+  assert.equal(status, 200)
+  const upstreamUrl = new URL(fetchCalls[0] as string)
+  assert.equal(
+    upstreamUrl.searchParams.get('filter'),
+    'title_and_abstract.search:wave height: forecasting, LSTM',
+  )
 })
 
 test('同 DOI 去重、无标题条目过滤、超过 limit 截断', async () => {
@@ -213,13 +244,19 @@ test('上游 429 降级为 200 + fallback + 中文 notice', async () => {
       headers: { 'content-type': 'application/json' },
     })
 
-  const { status, body } = await search({ query: '限流降级方向' })
+  const input = { query: '限流降级方向', requestId: uuid() }
+  const { status, body } = await search(input)
 
   assert.equal(status, 200)
   assert.equal(body.source, 'fallback')
   assert.deepEqual(body.papers, [])
   assert.match(String(body.notice), /检索太频繁/)
   assert.equal(fetchCalls.length, 1)
+
+  responder = async () => openAlexResponse([openAlexWork()])
+  const retried = await search(input)
+  assert.equal(retried.body.source, 'openalex')
+  assert.equal(fetchCalls.length, 2)
 })
 
 test('OPENALEX_MAILTO 未配置返回 503 PAPERS_UPSTREAM_ERROR', async () => {

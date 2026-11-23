@@ -1,3 +1,4 @@
+import { createSession } from '../src/v3/auth.js'
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -33,6 +34,7 @@ const materialId = 'mat_chat_citations'
 let tempDir: string
 let server: ReturnType<typeof createApp>
 let baseUrl: string
+let sessionToken: string
 let nextAnswer = ''
 const warnings: Array<{ message: string; detail?: Record<string, unknown> }> = []
 
@@ -200,7 +202,7 @@ function chatBody(overrides: Record<string, unknown> = {}): Record<string, unkno
 async function postChat(overrides: Record<string, unknown> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(`${baseUrl}/api/advisor/chat`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', cookie: 'scp_session=' + sessionToken },
     body: JSON.stringify(chatBody(overrides)),
   })
   return { status: response.status, body: (await response.json()) as Record<string, unknown> }
@@ -208,6 +210,7 @@ async function postChat(overrides: Record<string, unknown> = {}): Promise<{ stat
 
 before(async () => {
   const runtime = seed()
+  sessionToken = createSession(runtime.getDb(), 'usr_chat_citations', runtime.now(), runtime).token
   server = createApp(config, {
     logger,
     v3Runtime: runtime,

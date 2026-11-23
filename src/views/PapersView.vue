@@ -19,7 +19,7 @@ import {
  *   1. `fallback` 是「检索服务暂时不可用」，不是「没有相关论文」：必须展示 notice；
  *   2. `error` 时保留上一次结果，只在顶部加一条错误说明；
  *   3. `openAccessUrl` 为空时只给 DOI 链接，不拼一个不存在的开放获取地址；
- *   4. 重试沿用同一个 requestId（服务端按它重放），换检索词才生成新的；
+ *   4. 每次主动检索（含重试）都会生成新请求；
  *   5. 本地项目没有服务端归属，不发起真实检索——只提供「复制提示词自己查」，并说明原因。
  */
 const platform = usePlatformStore()
@@ -46,10 +46,8 @@ const stageName = computed(() => {
 /* ------------------------------------------------------------------ 检索状态 */
 
 const query = ref('')
-const lastQuery = ref('')
-const searched = ref(false)
 const inputError = ref('')
-const requestError = ref('')
+const lastQuery = computed(() => cloud.papers.query ?? '')
 
 const status = computed(() => cloud.papers.status)
 const papers = computed(() => cloud.papers.papers)
@@ -64,9 +62,9 @@ const showEmptyResult = computed(
   () => status.value === 'ready' && papers.value.length === 0,
 )
 
-const errorMessage = computed(() => requestError.value || cloud.papers.error?.message || '')
+const errorMessage = computed(() => cloud.papers.error?.message ?? '')
 
-async function perform(text: string, reuseRequestId: boolean): Promise<void> {
+async function perform(text: string): Promise<void> {
   const value = text.trim()
   if (value === '') {
     inputError.value = '先写一句你想了解的方向，例如「近海波浪高度预测」'
@@ -77,46 +75,25 @@ async function perform(text: string, reuseRequestId: boolean): Promise<void> {
     return
   }
   inputError.value = ''
-  requestError.value = ''
 
-  // 重试沿用上一次的 requestId；换词时不传，由数据层生成新 UUID
-  const requestId =
-    reuseRequestId && lastQuery.value === value ? cloud.papers.requestId ?? undefined : undefined
-
-  const result = await cloud.searchPapers({
-    query: value,
-    limit: PAPERS_SEARCH_DEFAULT_LIMIT,
-    ...(requestId === undefined ? {} : { requestId }),
-  })
-
-  lastQuery.value = value
-  searched.value = true
-  if (!result.ok) {
-    requestError.value = result.message || '这次检索没有完成，请稍后再试'
-  }
+  await cloud.searchPapers({ query: value, limit: PAPERS_SEARCH_DEFAULT_LIMIT })
 }
 
-/**
- * 切换项目后必须重置本页状态：store 会清空 `papers`，但输入框、上次检索词、
- * 错误条都是页面内存，留着就会把上个项目的结果解释成这个项目的。
- */
+/** 换项目时清理本页输入。检索结果和最近检索词由 store 隔离。 */
 watch(
   () => project.value?.projectId ?? null,
   () => {
     query.value = ''
-    lastQuery.value = ''
-    searched.value = false
     inputError.value = ''
-    requestError.value = ''
   },
 )
 
 async function submit(): Promise<void> {
-  await perform(query.value, false)
+  await perform(query.value)
 }
 
 async function retry(): Promise<void> {
-  await perform(lastQuery.value, true)
+  await perform(lastQuery.value)
 }
 
 /* ------------------------------------------------------------ 复制检索提示词 */
@@ -188,7 +165,7 @@ function loadedText(): string {
   <header class="page-head">
     <div class="page-head-main">
       <h1>论文推荐</h1>
-      <p v-if="isCloud">当前项目：{{ projectName || '未命名' }}。检索会带上项目名和当前阶段，结果来自 OpenAlex 真实检索，不是模型生成的标题。</p>
+      <p v-if="isCloud">当前项目：{{ projectName || '未命名' }}。检索按你填写的方向查 OpenAlex 的标题与摘要，结果来自真实检索，不是模型生成的标题。</p>
       <p v-else>当前项目：{{ projectName || '未命名' }}。本地项目没有账号归属，不能在站内检索；下面给你一段可直接粘贴到 GPT 或学术搜索的提示词。</p>
     </div>
     <div class="page-head-actions">
@@ -206,7 +183,7 @@ function loadedText(): string {
     <div class="card-b">
       <div class="empty-state">
         <h3>还没有项目，所以没有可检索的方向</h3>
-        <p>论文检索会带上项目名和当前阶段一起查。先建一个项目，再回到这里检索。</p>
+        <p>先建一个项目，再回到这里按方向检索。</p>
         <button class="btn primary" type="button" @click="router.push('/')">去工作台创建项目</button>
       </div>
     </div>
@@ -282,8 +259,8 @@ function loadedText(): string {
               </button>
             </div>
             <p id="paper-query-hint" class="search-hint">
-              会带上项目名{{ stageName ? `和当前阶段「${stageName}」` : '' }}一起检索，返回最多
-              {{ PAPERS_SEARCH_DEFAULT_LIMIT }} 篇；换方向重新检索，失败重试沿用同一次请求。
+              只按你写的方向检索论文的标题与摘要，返回最多
+              {{ PAPERS_SEARCH_DEFAULT_LIMIT }} 篇；方向越具体越准，换方向重新检索，失败后可按原方向重新检索。
               <span class="search-count">{{ query.trim().length }}/{{ PAPERS_QUERY_MAX_LENGTH }}</span>
             </p>
             <p v-if="inputError" class="field-error" role="alert">{{ inputError }}</p>
@@ -311,7 +288,7 @@ function loadedText(): string {
             <button class="btn" type="button" :disabled="loading" @click="retry">重试</button>
           </div>
 
-          <div v-if="!searched && status === 'idle'" class="empty-state spacious search-idle">
+          <div v-if="status === 'idle'" class="empty-state spacious search-idle">
             <h3>先写一个方向，再点「检索论文」</h3>
             <p>
               方向越具体，结果越贴近项目。比如「近海波浪高度预测」比「海洋」更容易命中；
@@ -327,7 +304,6 @@ function loadedText(): string {
               <li>去掉过细的限定词，先查大方向再逐步收窄；</li>
               <li>把方向写短一点（目前写的是 {{ lastQuery.length }} 字）。</li>
             </ul>
-            <button class="btn" type="button" @click="copyPrompt">复制提示词到 GPT 再查</button>
           </div>
 
           <div v-if="showList" class="paper-list">
@@ -364,32 +340,19 @@ function loadedText(): string {
         </div>
       </section>
 
-      <!-- 提示词通道：检索不理想时的第二条路，保留但不喧宾夺主 -->
-      <section class="card prompt-card">
-        <div class="card-h">复制提示词到 GPT</div>
-        <div class="card-b">
-          <p class="search-hint">
-            检索结果不满意时，可以把下面这段提示词复制到 GPT，让它按你的项目背景再筛一遍。
-            这段提示词由项目名、当前阶段和你写的方向拼成，不调用模型。
-          </p>
-          <textarea class="prompt-box" readonly :value="promptText" aria-label="检索提示词"></textarea>
-          <div class="prompt-actions">
-            <button class="btn" type="button" @click="copyPrompt">复制提示词</button>
-          </div>
-        </div>
-      </section>
+
     </template>
   </template>
 </template>
 
 <style scoped>
-.field-label { display: block; font-size: 12.5px; font-weight: 600; color: #41504b; margin-bottom: 6px; }
+.field-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .search-form { display: grid; }
 .search-row { display: flex; gap: 8px; align-items: stretch; }
 .search-row input {
   flex: 1;
   min-width: 0;
-  border: 1px solid #e1e6e2;
+  border: 1px solid var(--line);
   border-radius: 9px;
   padding: 9px 12px;
   font: inherit;
@@ -398,50 +361,50 @@ function loadedText(): string {
   transition: border-color .18s cubic-bezier(.2,.7,.3,1);
 }
 .search-row input:focus { border-color: var(--accent); box-shadow: var(--ring); }
-.search-row input[aria-invalid='true'] { border-color: #e7c5c0; }
+.search-row input[aria-invalid='true'] { border-color: var(--danger-line); }
 .search-row .btn { flex-shrink: 0; }
-.search-hint { margin-top: 8px; font-size: 12px; color: #65716c; line-height: 1.7; }
-.search-count { float: right; color: #8b968f; font-variant-numeric: tabular-nums; }
-.field-error { margin-top: 6px; font-size: 12px; color: #93342c; }
-.search-loading { margin-top: 12px; font-size: 12.5px; color: #14539a; }
+.search-hint { margin-top: 8px; font-size: 12px; color: var(--ink-3); line-height: 1.7; }
+.search-count { float: right; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.field-error { margin-top: 6px; font-size: 12px; color: var(--danger); }
+.search-loading { margin-top: 12px; font-size: 12.5px; color: var(--accent); }
 .search-idle { margin-top: 14px; }
-.empty-tips { margin: 4px 0 10px; padding-left: 18px; font-size: 12.5px; color: #65716c; line-height: 1.8; }
+.empty-tips { margin: 4px 0 10px; padding-left: 18px; font-size: 12.5px; color: var(--ink-3); line-height: 1.8; }
 .notice { margin-top: 14px; }
 .paper-list { margin-top: 16px; }
-.paper-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #41504b; margin-bottom: 8px; }
-.paper-list-head small { color: #8b968f; font-size: 11.5px; }
+.paper-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12.5px; color: var(--ink-2); margin-bottom: 8px; }
+.paper-list-head small { color: var(--ink-4); font-size: 11.5px; }
 .paper { border: 1px solid var(--line); border-radius: var(--r-md); padding: 14px 15px; margin-bottom: 12px; background: var(--surface); transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease); }
 .paper:hover { border-color: var(--accent-line); box-shadow: var(--shadow-sheet); }
 .paper:last-child { margin-bottom: 0; }
-.paper-title { font-size: 14px; font-weight: 600; line-height: 1.55; color: #17211e; }
-.paper-authors { margin-top: 6px; font-size: 12.5px; color: #41504b; line-height: 1.6; }
-.paper-meta { margin-top: 3px; font-size: 12px; color: #8b968f; }
+.paper-title { font-size: 14px; font-weight: 600; line-height: 1.55; color: var(--ink); }
+.paper-authors { margin-top: 6px; font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+.paper-meta { margin-top: 3px; font-size: 12px; color: var(--ink-4); }
 .paper-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.paper-nolink { font-size: 12px; color: #65716c; line-height: 1.6; }
+.paper-nolink { font-size: 12px; color: var(--ink-3); line-height: 1.6; }
 /* 提示词卡与检索卡之间的间距由 .page 的 gap 负责，这里不再叠加 */
 .prompt-box {
   width: 100%;
   min-height: 96px;
   margin-top: 8px;
-  border: 1px solid #e1e6e2;
+  border: 1px solid var(--line);
   border-radius: 9px;
   padding: 10px 12px;
   font: inherit;
   font-size: 12.5px;
   line-height: 1.7;
-  color: #41504b;
-  background: #fafbfa;
+  color: var(--ink-2);
+  background: var(--surface-2);
   resize: vertical;
 }
 .prompt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 /* 根节点不写外边距：页面级间距只有 .page 的 gap 一个来源 */
-.local-stage { margin-top: 10px; font-size: 12.5px; color: #41504b; }
+.local-stage { margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
 .local-subtitle { margin-top: 20px; font-size: 13.5px; font-weight: 600; }
-.local-note { margin-top: 4px; font-size: 12px; color: #65716c; line-height: 1.7; }
-.local-direction { border-top: 1px dashed #ecefec; padding-top: 12px; margin-top: 12px; }
+.local-note { margin-top: 4px; font-size: 12px; color: var(--ink-3); line-height: 1.7; }
+.local-direction { border-top: 1px dashed var(--line-soft); padding-top: 12px; margin-top: 12px; }
 .local-direction h4 { font-size: 13.5px; line-height: 1.55; }
-.local-meta { margin-top: 4px; font-size: 12px; color: #8b968f; }
-.local-why { margin-top: 6px; font-size: 12.5px; color: #65716c; line-height: 1.7; }
+.local-meta { margin-top: 4px; font-size: 12px; color: var(--ink-4); }
+.local-why { margin-top: 6px; font-size: 12.5px; color: var(--ink-3); line-height: 1.7; }
 .local-direction .btn { margin-top: 10px; }
 @media (max-width: 520px) {
   .search-row { flex-direction: column; }

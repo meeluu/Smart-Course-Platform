@@ -15,7 +15,7 @@ import {
   type MaterialFileType,
   type UnderstandingDraftView,
 } from '@/components/materialTypes'
-import { CHINESE_NUM, WEEK_LABELS, useWorkbenchStore } from '@/stores/workbench'
+import { CHINESE_NUM, useWorkbenchStore } from '@/stores/workbench'
 import { deriveDoubtSnapshots, deriveEvidenceSnapshots, toDisplayTime } from '@/domain/activity'
 import { deriveTaskSnapshots, findClaimedTaskFor, taskStatusText } from '@/domain/progress'
 import {
@@ -71,18 +71,40 @@ function badge(m: Milestone, i: number) {
 
 /* ------------------------------------------------------------ 活跃度 */
 
-const hasWeekly = computed(() => (project.value?.weekly ?? []).some((value) => value > 0))
-
 const weekBars = computed(() => {
-  const list = project.value?.weekly ?? [0, 0, 0, 0]
-  const max = Math.max(...list, 1)
-  return list.map((value, i) => ({
-    value,
-    height: Math.round((value / max) * 70),
-    label: WEEK_LABELS[i].slice(5),
-    hot: i === list.length - 1,
-  }))
+  const currentWeek = new Date()
+  currentWeek.setHours(0, 0, 0, 0)
+  currentWeek.setDate(currentWeek.getDate() - (currentWeek.getDay() + 6) % 7)
+  const records = (project.value?.evidenceRecords ?? []).map((item) => Date.parse(item.createdAt))
+  const weeks = [-3, -2, -1, 0].map((offset) => {
+    const start = new Date(currentWeek)
+    start.setDate(start.getDate() + offset * 7)
+    const end = new Date(start)
+    end.setDate(end.getDate() + 7)
+    const value = records.filter((time) => time >= start.getTime() && time < end.getTime()).length
+    return { value, label: (start.getMonth() + 1) + '/' + start.getDate(), hot: offset === 0 }
+  })
+  const max = Math.max(1, ...weeks.map((week) => week.value))
+  return weeks.map((week) => ({ ...week, height: Math.round(week.value / max * 70) }))
 })
+const hasWeekly = computed(() => weekBars.value.some((week) => week.value > 0))
+
+const stageName = ref('')
+const stageCriteria = ref('')
+const stageError = ref('')
+watch(() => project.value?.projectId, () => {
+  stageName.value = ''
+  stageCriteria.value = ''
+  stageError.value = ''
+})
+
+function addLocalStage(): void {
+  const result = store.addMilestone({ name: stageName.value, doneCriteria: stageCriteria.value })
+  stageError.value = result.ok ? '' : result.message
+  if (!result.ok) return
+  stageName.value = ''
+  stageCriteria.value = ''
+}
 
 /* -------------------------------------------------------- 下一步建议 */
 
@@ -1159,7 +1181,7 @@ watch(
           </div>
         </div>
         <p v-else class="empty">
-          这个项目还没有阶段。填写项目基本信息、上传材料或提交第一条进展后，AI 会给出阶段划分。
+          这个项目还没有阶段。去「计划」创建第一个阶段。
         </p>
       </section>
 
@@ -1210,13 +1232,20 @@ watch(
               <div class="row-main">
                 <div class="row-title">{{ m.t }}</div>
                 <div class="row-meta">{{ m.sub }}</div>
+                <div v-if="m.doneCriteria" class="row-text">完成标准：{{ m.doneCriteria }}</div>
                 <div v-if="m.s === 'cur'" class="chain-bar"><i :style="{ width: `${m.p}%` }"></i></div>
               </div>
             </div>
           </template>
           <p v-else class="empty">
-            这个项目还没有阶段。上传材料、写下项目目标或提交第一条进展后，AI 会给出阶段划分。
+            这个项目还没有阶段。先写下第一阶段要完成的工作。
           </p>
+          <form class="stack" @submit.prevent="addLocalStage">
+            <label>阶段名称<input v-model="stageName" maxlength="60" required /></label>
+            <label>完成标准<textarea v-model="stageCriteria" maxlength="300" required /></label>
+            <p v-if="stageError" class="field-error" role="alert">{{ stageError }}</p>
+            <div class="form-actions"><button class="btn" type="submit">新建阶段</button></div>
+          </form>
         </div>
       </section>
 
@@ -1657,7 +1686,7 @@ watch(
   font-size: 12px; font-weight: 600;
 }
 .ms-done { background: var(--ok-soft); color: var(--ok); }
-.ms-cur { background: var(--accent); color: #fff; }
+.ms-cur { background: var(--accent); color: var(--on-accent); }
 .ms-todo { background: var(--surface-3); color: var(--ink-4); }
 
 /* 记录 */

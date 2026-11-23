@@ -258,7 +258,7 @@ async function main() {
     )
     expect(response.status === 200, '读理解草稿失败', response)
     const items = response.json?.data?.items ?? []
-    return `items=${items.length}（新上传材料为 0 属预期，草稿由 V2 理解接口生成）`
+    return `items=${items.length}（新上传材料为 0 属预期，资料页可主动生成要点）`
   })
 
   const failed = results.filter((item) => !item.ok)

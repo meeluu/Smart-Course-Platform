@@ -9,6 +9,7 @@ import {
   installFetch,
   jsonResponse,
   makeCloudMilestone,
+  makeCloudMaterial,
   makeCloudProject,
   makeCloudTask,
   makeEvidence,
@@ -46,7 +47,7 @@ function routeRead(
   }
   for (const [projectId, fixture] of Object.entries(fixtures)) {
     const base = `/api/projects/${projectId}`
-    if (method === 'GET' && url.endsWith(base)) {
+    if (method === 'GET' && url.endsWith(base + '?includeArchivedMilestones=true')) {
       return jsonResponse(readEnvelope({ project: fixture.project }, projectId, fixture.project.projectRevision))
     }
     if (method === 'GET' && url.includes(`${base}/evidence`)) {
@@ -442,17 +443,60 @@ describe('项目切换与过期响应', () => {
     expect(store.tasks).toEqual([])
   })
 
-  it('缺少 timeline 端点时显式返回阻塞错误，不发请求', async () => {
-    let calls = 0
-    installFetch(() => {
-      calls += 1
-      return undefined
-    })
-    const store = useCloudStore()
-    const result = store.loadTimeline()
-    expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.code).toBe('TIMELINE_NOT_AVAILABLE')
-    expect(calls).toBe(0)
-    expect(store.contractBlockers.length).toBeGreaterThan(0)
+})
+
+it('打开项目和重新读取都会取回工作记录、进展的后续分页', async () => {
+  const project = makeCloudProject({ projectId: 'prj_1' })
+  const fixtures = { prj_1: { project } }
+  installFetch((url, init) => {
+    const path = new URL(url)
+    const cursor = path.searchParams.get('cursor')
+    if (path.pathname.endsWith('/evidence')) {
+      return jsonResponse(readEnvelope({
+        evidence: [makeEvidence({ evidenceId: cursor === null ? 'evd_new' : 'evd_old' })],
+        nextCursor: cursor === null ? 'evidence-page-2' : null,
+      }, 'prj_1', project.projectRevision))
+    }
+    if (path.pathname.endsWith('/progress')) {
+      return jsonResponse(readEnvelope({
+        progress: [makeProgress({ progressId: cursor === null ? 'prg_new' : 'prg_old' })],
+        nextCursor: cursor === null ? 'progress-page-2' : null,
+      }, 'prj_1', project.projectRevision))
+    }
+    return routeRead(url, init, fixtures)
   })
+  const cloud = useCloudStore()
+  expect((await cloud.openProject('prj_1')).ok).toBe(true)
+  expect(cloud.evidence.map((item) => item.evidenceId)).toEqual(['evd_new', 'evd_old'])
+  expect(cloud.progress.map((item) => item.progressId)).toEqual(['prg_new', 'prg_old'])
+  expect((await cloud.refreshEvidence()).ok).toBe(true)
+  expect((await cloud.refreshProgress()).ok).toBe(true)
+  expect(cloud.evidence).toHaveLength(2)
+  expect(cloud.progress).toHaveLength(2)
+})
+
+it('新建项目清除上一个项目的材料、聊天和论文状态', async () => {
+  const oldProject = makeCloudProject({ projectId: 'prj_1' })
+  const newProject = makeCloudProject({ projectId: 'prj_new', projectRevision: 1, milestones: [] })
+  const fixtures = { prj_1: { project: oldProject } }
+  installFetch((url, init) => {
+    if (url.endsWith('/api/projects') && init.method === 'POST') {
+      return jsonResponse(echoEnvelope(init, { project: newProject }, { projectId: 'prj_new', projectRevision: 1 }))
+    }
+    return routeRead(url, init, fixtures)
+  })
+  const cloud = useCloudStore()
+  expect((await cloud.openProject('prj_1')).ok).toBe(true)
+  cloud.materials = [makeCloudMaterial()]
+  cloud.papers = { ...cloud.papers, status: 'ready', query: '旧项目检索词' }
+  cloud.chat = { ...cloud.chat, sessionId: 'chat_old' }
+
+  const result = await cloud.createProject({ name: '第二个课题', profile: emptyProfile() })
+  expect(result.ok).toBe(true)
+  expect(cloud.project?.projectId).toBe('prj_new')
+  expect(cloud.materials).toEqual([])
+  expect(cloud.materialsHydrated).toBe(true)
+  expect(cloud.tasksHydrated).toBe(true)
+  expect(cloud.papers.query).toBeNull()
+  expect(cloud.chat.sessionId).toBeNull()
 })

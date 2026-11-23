@@ -2167,7 +2167,7 @@ await fetch(`${API_BASE}/api/projects`, {
 
 #### GET /api/projects/{projectId}
 
-返回项目基本信息、阶段列表和任务统计（结构同 22.1 创建响应中的 `data.project`）。不存在或不属于当前用户：404 `PROJECT_NOT_FOUND`。
+返回项目基本信息、阶段列表和任务统计（结构同 22.1 创建响应中的 `data.project`）。默认返回未归档阶段，管理视图可传 `includeArchivedMilestones=true` 读取归档阶段。不属于当前用户或项目不存在返回 404 `PROJECT_NOT_FOUND`。
 
 #### PATCH /api/projects/{projectId}
 
@@ -4083,8 +4083,8 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 2. **模型不生成论文**：标题、作者、DOI、链接全部来自上游；本阶段没有“推荐理由”字段（V6 预留）；
 3. 请求必须带联系邮箱（`OPENALEX_MAILTO`）进入 OpenAlex 礼貌池；未配置时返回 503 `PAPERS_UPSTREAM_ERROR`；
 4. 上游超时 / 5xx / 限流 → **200 + `source: "fallback"` + 中文 `notice` + 空数组**，与 AI 建议的降级策略一致；
-5. 检索词进入服务端访问日志（只记方向关键词，不记学生正文）——已评审确认可接受；
-6. **并发与幂等**（v4.1 补）：前端对同一项目发起新检索时可中止/丢弃旧响应（"后发者接管"），服务端无感知；但每次新检索必须使用**新的 `requestId`**——复用旧 `requestId` 且参数变化会返回 409 `IDEMPOTENCY_CONFLICT`。
+5. 学生填写的检索方向（`query`）进入服务端访问日志；**不记项目名、阶段名或学生正文**——已评审确认可接受；
+6. **并发与幂等**（v4.1 补）：前端对同一项目发起新检索时可中止/丢弃旧响应（"后发者接管"），服务端无感知；但每次新检索必须使用**新的 `requestId`**——复用已成功的 `requestId` 且参数变化会返回 409 `IDEMPOTENCY_CONFLICT`。用户主动重试按新检索处理，降级响应不写入幂等记录。
 
 ### 29.2 `GET /api/papers/search`
 
@@ -4096,7 +4096,9 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 | `contractVersion` | Query | string | 是 | 必须为 `3.0` |
 | `requestId` | Query | string | 是 | UUID |
 
-最终检索词由服务端组装：`项目名 + 当前阶段名 + query`；客户端传入的 `query` 之外的内容不参与检索。
+**上游检索词只取 `query`**：服务端用 `filter=title_and_abstract.search:<query>` 检索 OpenAlex 的标题与摘要，不做全文匹配。
+项目名与当前阶段名只用于项目归属校验和前端上下文展示，**不参与上游检索**。原因是中文项目名 / 阶段名拼进 `fulltext.search` 后会主导匹配、淹没学生填写的技术词（V5 生产实测：单独检索 `transformer` 命中 138 万余条相关论文，拼上中文项目名后仅剩 91 条且多为无关中文论文）。
+客户端不得附带 `projectName` / `currentMilestone` 等字段；`query` 中的冒号、逗号与 `AND` 等字符由 `URLSearchParams` 编码后传入，不参与 filter 语法解析。
 
 ### 29.3 响应
 
@@ -4188,7 +4190,7 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `sessionId` | string \| null | 本次消息所属会话；本地项目为 `null` |
+| `sessionId` | string \| null | 本次消息所属会话；落库失败为 `null` |
 | `messageId` | string \| null | 助手消息 ID；落库失败为 `null` |
 
 其余字段（`answer`、`citations`、`milestoneRevision`、`source`、`fallbackReason`）不变。
@@ -4197,16 +4199,22 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 
 1. 会话与消息按 `projectId + userId` 归属校验，跨项目读会话返回 404；
 2. 学生消息与助手消息在**同一事务**写入，不产生“问了没答”的孤儿记录；
-3. 本地项目（无云端 `projectId`）不落库，`sessionId` 为 `null`，页面继续显示“刷新后清空”；
+3. 云端 v3 聊天在模型调用前校验登录和项目归属。未登录返回 401，项目不存在或无权访问返回 404。本地项目沿用 v1/v2 路径，不写云端聊天会话；
 4. 单会话最多保留 **500 条**，超出时**在写入新消息的同一事务内**删除最旧消息；`sequence` **不重排**（保留空洞，已渲染消息的定位不受影响）；**页面不提示该上限**（已评审确认）；
 5. **重试防重**（v4.1 补）：客户端重试发送消息时**必须复用原 `requestId`**——服务端按 `requestId` 查重（同一 `requestId` 已有 assistant 消息则直接返回原 `sessionId`/`messageId`，不写第二条），查重与写入在同一事务内。
 
 ## 31. V3 材料理解契约（V5）
 
+云端顾问 v3 的建议与聊天先校验会话和项目归属，再读取阶段与已确认材料。未登录返回 401，项目不存在或无权访问返回 404。本地 v1/v2 顾问继续使用请求附带的数据。
+
+### 云端材料首次生成要点
+
+`POST /api/projects/{projectId}/materials/{materialId}/understanding/generate` 接收 V3 写信封和 `materialVersion`；只允许项目所有者操作当前、已解析且未归档的材料。服务端取其原文片段生成待确认条目，成功返回 `data: { added, notice }`。生成不会覆盖已编辑、已确认或已移除的同源要点。生成期间项目版本变化则返回 409，旧结果不入库。学生经确认接口确认后，要点来源才进入顾问上下文。
+
 ### 31.1 `POST /api/materials/understanding-v3`
 
 与 v2 路径 `POST /api/materials/understanding` **并存**：v2 完全不变（无项目归属、不过门禁），
-云端项目走 v3，本地项目继续走 v2。选择独立路径而不是同路径加版本号，是为了回滚更容易（已评审确认）。
+该接口用于对已确认的片段再次生成草稿，返回内容本身不入库。云端资料页首次生成待确认要点时使用上一节的项目材料写入接口。
 
 请求（标准信封 + 项目归属 + **只传 segmentIds**）：
 

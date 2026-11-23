@@ -29,7 +29,6 @@ import type {
   LocalMigrationResponse,
   MilestoneTaskStats,
   ProjectProfile,
-  ProjectTimelineItem,
   ProgressRecord,
   UnderstandingBlockKind,
   V3User,
@@ -425,37 +424,6 @@ export function parseProject(value: unknown): CloudProject | null {
   }
 }
 
-export function parseTimelineItem(value: unknown): ProjectTimelineItem | null {
-  const record = asRecord(value)
-  if (record === null) return null
-  const itemId = stringField(record, 'itemId')
-  const itemType = stringField(record, 'itemType')
-  const summary = stringField(record, 'summary')
-  const occurredAt = stringField(record, 'occurredAt')
-  if (
-    itemId === null ||
-    summary === null ||
-    occurredAt === null ||
-    (itemType !== 'milestone' &&
-      itemType !== 'task' &&
-      itemType !== 'evidence' &&
-      itemType !== 'progress' &&
-      itemType !== 'doubt')
-  ) {
-    return null
-  }
-  return {
-    itemId,
-    itemType,
-    summary,
-    milestoneId: nullableString(record, 'milestoneId'),
-    taskId: nullableString(record, 'taskId'),
-    evidenceId: nullableString(record, 'evidenceId'),
-    occurredAt,
-    details: asRecord(record['details']) ?? {},
-  }
-}
-
 /* -------------------------------------------------------------- 材料解析 */
 
 /** 契约 22.8：Material DTO 的 status 取值（`parse_failed` 是下划线，不要写成 v2 的 kebab） */
@@ -701,11 +669,12 @@ export async function listProjects(
 
 export async function getProject(
   projectId: string,
-  options: ProjectApiOptions = {},
+  options: ProjectApiOptions & { includeArchivedMilestones?: boolean } = {},
 ): Promise<V3Result<CloudProject>> {
   const requestId = newRequestId()
   return requestV3Envelope(`/api/projects/${encodeURIComponent(projectId)}`, {
     method: 'GET',
+    query: { includeArchivedMilestones: options.includeArchivedMilestones || undefined },
     requestId,
     expectedProjectId: projectId,
     parseData: (data) => {
@@ -1870,6 +1839,61 @@ export async function listMaterialSegments(
   )
 }
 
+export type MaterialUnderstandingChange =
+  | { action: 'generate'; attemptId: string }
+  | { action: 'confirm' | 'undo' | 'remove'; itemId: string; expectedRevision: number }
+  | { action: 'edit'; itemId: string; expectedRevision: number; text: string }
+
+export interface MaterialUnderstandingWrite {
+  item: CloudUnderstandingItem | null
+  added: number
+  notice: string | null
+}
+
+export async function writeMaterialUnderstanding(
+  projectId: string,
+  materialId: string,
+  materialVersion: number,
+  projectRevision: number,
+  change: MaterialUnderstandingChange,
+  options: WriteOptions = {},
+): Promise<V3Result<MaterialUnderstandingWrite>> {
+  const identity = writeIdentity('material.understanding', options, projectId, {
+    materialId, materialVersion, projectRevision, change,
+  })
+  const root = '/api/projects/' + encodeURIComponent(projectId) +
+    '/materials/' + encodeURIComponent(materialId) + '/understanding'
+  const itemPath = change.action === 'generate' ? '/generate' :
+    '/items/' + encodeURIComponent(change.itemId) + (change.action === 'edit' ? '' : '/' + change.action)
+  return requestV3Envelope(root + itemPath, {
+    method: change.action === 'edit' ? 'PATCH' : 'POST',
+    requestId: identity.requestId,
+    expectedProjectId: projectId,
+    body: {
+      ...envelope({ ...identity, projectId, projectRevision }),
+      materialId,
+      materialVersion,
+      ...(change.action === 'generate' ? {} : { itemId: change.itemId, expectedRevision: change.expectedRevision }),
+      ...(change.action === 'edit' ? { text: change.text } : {}),
+    },
+    parseData: (data) => {
+      const record = asRecord(data)
+      if (record === null) return null
+      if (change.action === 'generate') {
+        const added = asNumber(record.added)
+        return added === null ? null : { item: null, added, notice: nullableString(record, 'notice') }
+      }
+      if (record.materialId !== materialId || record.materialVersion !== materialVersion) return null
+      const item = parseCloudUnderstandingItem(record.item)
+      if (item === null || item.itemId !== change.itemId) return null
+      return { item, added: 0, notice: null }
+    },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    fetchImpl: options.fetchImpl,
+  })
+}
+
 /** GET /api/projects/{projectId}/materials/{materialId}/understanding（契约 22.8） */
 export async function listMaterialUnderstanding(
   projectId: string,
@@ -2336,10 +2360,11 @@ export async function listEvidence(
       if (record === null || list === null) return null
       const evidence = list.map(parseEvidence)
       if (evidence.some((item) => item === null)) return null
-      const nextCursor = record['nextCursor']
+      const nextCursor = pageCursor(record)
+      if (nextCursor === undefined) return null
       return {
         evidence: evidence as CloudEvidence[],
-        nextCursor: nextCursor === undefined ? null : (nextCursor as string | null),
+        nextCursor,
       }
     },
     signal: options.signal,
@@ -2369,36 +2394,17 @@ export async function listProgress(
       if (record === null || list === null) return null
       const progress = list.map(parseProgress)
       if (progress.some((item) => item === null)) return null
-      const nextCursor = record['nextCursor']
+      const nextCursor = pageCursor(record)
+      if (nextCursor === undefined) return null
       return {
         progress: progress as ProgressRecord[],
-        nextCursor: nextCursor === undefined ? null : (nextCursor as string | null),
+        nextCursor,
       }
     },
     signal: options.signal,
     timeoutMs: options.timeoutMs,
     fetchImpl: options.fetchImpl,
   })
-}
-
-/**
- * GET /timeline（契约 22.11）在冻结文档中存在，但当前已合并后端没有该路由。
- * 为避免向未实现端点发送生产请求，这里只保留类型与显式阻塞错误；
- * 待后端实现后再补解析与调用，不伪造本地时间线。
- */
-export const TIMELINE_ENDPOINT_PENDING = true
-
-export function timelineEndpointUnavailable(): V3Result<never> {
-  return { ok: false, error: makeV3Error('MISSING_CONTRACT') }
-}
-
-/** 仅供测试/未来端点接入时使用的纯解析函数 */
-export function parseTimelinePayload(value: unknown): ProjectTimelineItem[] | null {
-  const record = asRecord(value)
-  const list = record === null ? null : asArray(record['timeline'])
-  if (list === null) return null
-  const items = list.map(parseTimelineItem)
-  return items.some((item) => item === null) ? null : (items as ProjectTimelineItem[])
 }
 
 /* ------------------------------------------------------------------ 迁移 */

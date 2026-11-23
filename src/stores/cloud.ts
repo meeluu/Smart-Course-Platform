@@ -13,14 +13,13 @@
  * 契约现状（2026-10-22 核对 origin/main 后端，含 D13 `f83291d` / 契约 v3.10）：
  *   - 任务列表（22.3）与材料/片段/理解草稿读取（22.8）已实现：`refreshTasks` / `refreshMaterials`；
  *   - 进展更正（22.4 supersede）已实现：`supersedeProgress`；
- *   - 时间线（22.11）没有路由：`loadTimeline()` 恒返回 TIMELINE_NOT_AVAILABLE；
  *   - 建议/聊天已支持 v3（`mvp-prompt-v3` / `advisor-chat-v3` + `milestoneContext`），服务端按
  *     projectId 做归属校验：云端项目**始终**发 v3，来源判定见 `supportsMilestoneContext()`；
  *   - 聊天仍是无状态写接口（`POST /api/advisor/chat`），但 V5 起会话与消息会落库：
  *     进入项目时 `loadChatHistory()` 恢复历史，`sendChat` 记录 `sessionId` / `messageId`；
  *     历史消息没有 `source`（契约 30.2），界面据此标「历史记录」而不是「AI 模型回答」。
  */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import {
   archiveMaterial as archiveMaterialApi,
@@ -53,6 +52,9 @@ import {
   updateMilestone as updateMilestoneApi,
   updateProject as updateProjectApi,
   updateTask as updateTaskApi,
+  writeMaterialUnderstanding,
+  type MaterialUnderstandingChange,
+  type MaterialUnderstandingWrite,
   type MaterialPageQuery,
   type MilestoneAction,
   type ProjectAction,
@@ -72,6 +74,7 @@ import {
   validationError,
   v3Failure,
   type V3ApiError,
+  type V3Result,
 } from '@/services/v3Http'
 import { searchPapers as searchPapersApi } from '@/services/papersApi'
 import type { PaperSearchItem, PapersSource } from '@/services/papersApi'
@@ -119,8 +122,9 @@ import type {
   MilestoneTaskStats,
   ProgressRecord,
   ProjectProfile,
-  ProjectTimelineItem,
 } from '@/types/platform'
+
+type ReadResult<T> = { ok: true; data: T } | Extract<V3Result<T>, { ok: false }>
 
 export interface CloudStoreOptions {
   signal?: AbortSignal
@@ -462,11 +466,10 @@ export const useCloudStore = defineStore('cloud', () => {
   const evidence = ref<CloudEvidence[]>([])
   const progress = ref<ProgressRecord[]>([])
   /** 契约 22.11 未实现，保持空数组；不使用本地拼装冒充服务端时间线 */
-  const timeline = ref<ProjectTimelineItem[]>([])
   const currentMilestoneId = ref<string | null>(null)
   const loadingProject = ref(false)
   const lastError = ref<{ code: string; message: string } | null>(null)
-  const pendingActions = ref<Record<string, number>>({})
+  const pendingActions = ref<Record<string, symbol>>({})
   /** 已成功读取过的任务只可能来自本次会话；刷新后为空 */
   const tasksHydrated = ref(false)
 
@@ -525,6 +528,7 @@ export const useCloudStore = defineStore('cloud', () => {
   const entityOwners = new Map<string, string>()
 
   const projectStats = computed<ProjectStats>(() => {
+    if (!tasksHydrated.value && projectMeta.value !== null) return projectMeta.value.taskStats
     let total = 0
     let done = 0
     let doing = 0
@@ -535,6 +539,13 @@ export const useCloudStore = defineStore('cloud', () => {
       done += milestone.taskStats.done
       doing += milestone.taskStats.doing
       todo += milestone.taskStats.todo
+    }
+    for (const task of tasks.value) {
+      if (task.milestoneId !== null || task.archivedAt !== null) continue
+      total += 1
+      if (task.status === 'done') done += 1
+      else if (task.status === 'doing') doing += 1
+      else todo += 1
     }
     return {
       total,
@@ -558,7 +569,14 @@ export const useCloudStore = defineStore('cloud', () => {
 
   const projectRevision = computed(() => projectMeta.value?.projectRevision ?? 0)
 
-  const busy = computed(() => Object.values(pendingActions.value).some((count) => count > 0))
+  watch(projectRevision, (revision, previous) => {
+    if (revision === 0 || previous === 0 || revision === previous) return
+    advisorAbort?.abort()
+    advisorToken += 1
+    advisor.value = emptyAdvisorState()
+  }, { flush: 'sync' })
+
+  const busy = computed(() => Object.keys(pendingActions.value).length > 0)
 
   const sync = computed<CloudProjectSyncState>(() => {
     const status = loadingProject.value
@@ -580,33 +598,17 @@ export const useCloudStore = defineStore('cloud', () => {
     }
   })
 
-  const contractBlockers = computed(() => [
-    '契约 22.11 的时间线端点在当前已合并后端中未实现：timeline 暂不可用',
-    '契约 23.7 的阶段候选接口（POST .../milestones/candidates）在已合并后端没有路由：未实现客户端调用',
-    '契约 22.4 正文没有 supersede 的请求字段表：客户端按 server/src/v3/progress.ts 实现，需补文档',
-    '聊天响应的 citations 已按契约解析，但服务端 D15 之前恒返回空数组：回答里暂时不会出现材料引用',
-    'V3 没有疑问读取端点：建议/聊天的 doubts 只能发空数组，未解决疑问不进 AI 上下文',
-  ])
-
   function isActionLoading(name: string): boolean {
-    return (pendingActions.value[name] ?? 0) > 0
+    return pendingActions.value[name] !== undefined
   }
 
-  function startAction(name: string): boolean {
-    if (isActionLoading(name)) return false
-    pendingActions.value = {
-      ...pendingActions.value,
-      [name]: (pendingActions.value[name] ?? 0) + 1,
+  function startAction(name: string): (() => void) | null {
+    if (isActionLoading(name)) return null
+    const owner = Symbol(name)
+    pendingActions.value[name] = owner
+    return () => {
+      if (pendingActions.value[name] === owner) delete pendingActions.value[name]
     }
-    return true
-  }
-
-  function finishAction(name: string): void {
-    const next = { ...pendingActions.value }
-    const count = (next[name] ?? 0) - 1
-    if (count <= 0) delete next[name]
-    else next[name] = count
-    pendingActions.value = next
   }
 
   function renewAbort(): AbortSignal {
@@ -615,9 +617,10 @@ export const useCloudStore = defineStore('cloud', () => {
     return abortController.signal
   }
 
-  function reset(): void {
-    abortController.abort()
-    abortController = new AbortController()
+  function beginProject(projectId: string | null): AbortSignal {
+    const signal = renewAbort()
+    epoch += 1
+    activeProjectId = projectId
     advisorAbort?.abort()
     advisorAbort = null
     chatAbort?.abort()
@@ -630,14 +633,11 @@ export const useCloudStore = defineStore('cloud', () => {
     advisorInFlight = false
     chatInFlight = false
     pendingChatRequestId = null
-    epoch += 1
-    activeProjectId = null
     projectMeta.value = null
     milestones.value = []
     tasks.value = []
     evidence.value = []
     progress.value = []
-    timeline.value = []
     currentMilestoneId.value = null
     loadingProject.value = false
     lastError.value = null
@@ -648,6 +648,11 @@ export const useCloudStore = defineStore('cloud', () => {
     advisor.value = emptyAdvisorState()
     chat.value = emptyChatState()
     clearPapersState()
+    return signal
+  }
+
+  function reset(): void {
+    beginProject(null)
     entityOwners.clear()
   }
 
@@ -829,40 +834,9 @@ export const useCloudStore = defineStore('cloud', () => {
     options: CloudStoreOptions = {},
   ): Promise<ActionResult<CloudProject>> {
     if (projectId.trim() === '') return failure(makeV3Error('INVALID_INPUT'))
-    const token = epoch + 1
-    epoch = token
-    activeProjectId = projectId
-    const signal = renewAbort()
+    const signal = beginProject(projectId)
+    const token = epoch
     loadingProject.value = true
-    clearFailure()
-
-    // 切换项目先清空上一个项目，避免 UI 短暂显示串项目数据
-    projectMeta.value = null
-    milestones.value = []
-    tasks.value = []
-    evidence.value = []
-    progress.value = []
-    timeline.value = []
-    currentMilestoneId.value = null
-    tasksHydrated.value = false
-    clearMaterialsState()
-    clearCandidatesState()
-    // 上一个项目的建议/聊天必须丢弃：AI 上下文属于单个项目
-    advisorAbort?.abort()
-    advisorAbort = null
-    chatAbort?.abort()
-    chatAbort = null
-    chatHistoryAbort?.abort()
-    chatHistoryAbort = null
-    advisorToken += 1
-    chatToken += 1
-    chatHistoryToken += 1
-    advisorInFlight = false
-    chatInFlight = false
-    pendingChatRequestId = null
-    advisor.value = emptyAdvisorState()
-    chat.value = emptyChatState()
-    clearPapersState()
 
     const requestOptions: ProjectApiOptions = {
       signal: options.signal ?? signal,
@@ -871,7 +845,8 @@ export const useCloudStore = defineStore('cloud', () => {
     }
 
     try {
-      const projectResult = await getProject(projectId, requestOptions)
+      const projectResult = await getProject(projectId, { ...requestOptions, includeArchivedMilestones: true })
+      if (isStale(token, projectId)) return failure(makeV3Error('STALE_RESPONSE'))
       if (!projectResult.ok) {
         setFailure(mapAbort(projectResult.error))
         return failure(mapAbort(projectResult.error))
@@ -890,8 +865,8 @@ export const useCloudStore = defineStore('cloud', () => {
       }
 
       const [evidenceResult, progressResult] = await Promise.all([
-        listEvidence(projectId, requestOptions),
-        listProgress(projectId, requestOptions),
+        readEvidence(projectId, requestOptions),
+        readProgress(projectId, requestOptions),
       ])
       if (isStale(token, projectId)) return failure(makeV3Error('STALE_RESPONSE'))
       if (!evidenceResult.ok) {
@@ -906,32 +881,26 @@ export const useCloudStore = defineStore('cloud', () => {
       }
 
       const loaded = projectResult.data
-      if (evidenceResult.data.evidence.some((item) => item.projectId !== projectId)) {
-        const error = makeV3Error('PROJECT_MISMATCH')
-        setFailure(error)
-        return failure(error)
-      }
-
       projectMeta.value = loaded
       milestones.value = [...loaded.milestones].sort(
         (a, b) => a.orderIndex - b.orderIndex || a.createdAt.localeCompare(b.createdAt),
       )
       currentMilestoneId.value = loaded.currentMilestoneId
-      evidence.value = evidenceResult.data.evidence
-      progress.value = progressResult.data.progress
+      evidence.value = evidenceResult.data
+      progress.value = progressResult.data
       for (const item of loaded.milestones) indexEntity(item.milestoneId, projectId)
       for (const item of evidence.value) indexEntity(item.evidenceId, projectId)
-      // 任务列表（契约 22.3）：读取失败不阻断打开项目，只保持未恢复状态
-      await refreshTasks({ ...requestOptions, silent: true })
-      // 材料列表（契约 22.8）：同上，失败只体现在 materialsStatus/materialsError
-      await refreshMaterials({ ...requestOptions, silent: true })
-      // 聊天历史（契约 30.1 / 30.2）：失败只体现在 chat.historyStatus/historyError，
-      // 不阻塞打开项目；本地项目不会走到这里（本地聊天仍是内存态）。
-      await loadChatHistory({ ...requestOptions, silent: true })
+      await Promise.all([
+        refreshTasks({ ...requestOptions, silent: true }),
+        refreshMaterials({ ...requestOptions, silent: true }),
+        loadChatHistory({ ...requestOptions, silent: true }),
+      ])
+      if (isStale(token, projectId)) return failure(makeV3Error('STALE_RESPONSE'))
       loadingProject.value = false
       clearFailure()
       return { ok: true, data: project.value! }
     } catch {
+      if (isStale(token, projectId)) return failure(makeV3Error('STALE_RESPONSE'))
       const error = makeV3Error('NETWORK_ERROR', { retryable: true })
       setFailure(error)
       return failure(error)
@@ -940,13 +909,49 @@ export const useCloudStore = defineStore('cloud', () => {
     }
   }
 
+  async function readProjectRecords<T>(
+    readPage: (cursor?: string) => Promise<ReadResult<{ items: T[]; nextCursor: string | null }>>,
+  ): Promise<ReadResult<T[]>> {
+    const items: T[] = []
+    const seen = new Set<string>()
+    let cursor: string | undefined
+    for (;;) {
+      const result = await readPage(cursor)
+      if (!result.ok) return result
+      items.push(...result.data.items)
+      const next = result.data.nextCursor
+      if (next === null) return { ok: true, data: items }
+      if (seen.has(next)) return { ok: false, error: makeV3Error('INVALID_RESPONSE') }
+      seen.add(next)
+      cursor = next
+    }
+  }
+
+  function readEvidence(projectId: string, options: ProjectApiOptions): Promise<ReadResult<CloudEvidence[]>> {
+    return readProjectRecords(async (cursor) => {
+      const page = await listEvidence(projectId, { ...options, cursor })
+      if (!page.ok) return page
+      if (page.data.evidence.some((item) => item.projectId !== projectId)) {
+        return { ok: false, error: makeV3Error('PROJECT_MISMATCH') }
+      }
+      return { ok: true, data: { items: page.data.evidence, nextCursor: page.data.nextCursor } }
+    })
+  }
+
+  function readProgress(projectId: string, options: ProjectApiOptions): Promise<ReadResult<ProgressRecord[]>> {
+    return readProjectRecords(async (cursor) => {
+      const page = await listProgress(projectId, { ...options, cursor })
+      return page.ok ? { ok: true, data: { items: page.data.progress, nextCursor: page.data.nextCursor } } : page
+    })
+  }
+
   async function refreshEvidence(
     options: CloudStoreOptions = {},
   ): Promise<ActionResult<CloudEvidence[]>> {
     const projectId = activeProjectId
     if (projectId === null) return failure(makeV3Error('NOT_LOADED'))
     const token = epoch
-    const result = await listEvidence(projectId, {
+    const result = await readEvidence(projectId, {
       signal: options.signal ?? abortController.signal,
       timeoutMs: options.timeoutMs,
       fetchImpl: options.fetchImpl,
@@ -956,8 +961,9 @@ export const useCloudStore = defineStore('cloud', () => {
       setFailure(mapAbort(result.error))
       return failure(mapAbort(result.error))
     }
-    evidence.value = result.data.evidence
-    return { ok: true, data: result.data.evidence }
+    evidence.value = result.data
+    for (const item of result.data) indexEntity(item.evidenceId, projectId)
+    return { ok: true, data: result.data }
   }
 
   async function refreshProgress(
@@ -966,7 +972,7 @@ export const useCloudStore = defineStore('cloud', () => {
     const projectId = activeProjectId
     if (projectId === null) return failure(makeV3Error('NOT_LOADED'))
     const token = epoch
-    const result = await listProgress(projectId, {
+    const result = await readProgress(projectId, {
       signal: options.signal ?? abortController.signal,
       timeoutMs: options.timeoutMs,
       fetchImpl: options.fetchImpl,
@@ -976,13 +982,8 @@ export const useCloudStore = defineStore('cloud', () => {
       setFailure(mapAbort(result.error))
       return failure(mapAbort(result.error))
     }
-    progress.value = result.data.progress
-    return { ok: true, data: result.data.progress }
-  }
-
-  /** 不发送请求：当前后端没有 timeline 路由 */
-  function loadTimeline(): ActionResult<ProjectTimelineItem[]> {
-    return failure(makeV3Error('TIMELINE_NOT_AVAILABLE'))
+    progress.value = result.data
+    return { ok: true, data: result.data }
   }
 
   /* ---------------------------------------------------------------- 创建 */
@@ -999,7 +1000,9 @@ export const useCloudStore = defineStore('cloud', () => {
     if (short !== '' && codepointLength(short) > 20) {
       return failure(validationError('INVALID_INPUT', '项目短名需为 1～20 字'))
     }
-    if (!startAction('createProject')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('createProject')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const entryEpoch = epoch
     try {
       const result = await createProjectApi(
         {
@@ -1008,11 +1011,12 @@ export const useCloudStore = defineStore('cloud', () => {
           profile: input.profile,
         },
         {
-          signal: options.signal ?? renewAbort(),
+          signal: options.signal ?? abortController.signal,
           timeoutMs: options.timeoutMs,
           fetchImpl: options.fetchImpl,
         },
       )
+      if (entryEpoch !== epoch) return failure(makeV3Error('STALE_RESPONSE'))
       if (!result.ok) {
         setFailure(result.error)
         return failure(result.error)
@@ -1024,27 +1028,19 @@ export const useCloudStore = defineStore('cloud', () => {
         return failure(error)
       }
       if (ownerMismatch(result.data, options.expectedOwnerUserId)) {
-        projectMeta.value = null
         const error = makeV3Error('PROJECT_NOT_FOUND')
         setFailure(error)
         return failure(error)
       }
 
-      const token = epoch + 1
-      epoch = token
-      activeProjectId = result.data.projectId
+      beginProject(result.data.projectId)
       projectMeta.value = result.data
-      milestones.value = []
-      tasks.value = []
-      evidence.value = []
-      progress.value = []
-      timeline.value = []
-      currentMilestoneId.value = null
-      tasksHydrated.value = false
-      clearFailure()
+      tasksHydrated.value = true
+      materialsHydrated.value = true
+      materialsStatus.value = 'ready'
       return { ok: true, data: project.value! }
     } finally {
-      finishAction('createProject')
+      finish()
     }
   }
 
@@ -1072,7 +1068,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('updateProject')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('updateProject')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await updateProjectApi(
         {
@@ -1106,7 +1103,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: project.value! }
     } finally {
-      finishAction('updateProject')
+      finish()
     }
   }
 
@@ -1122,7 +1119,8 @@ export const useCloudStore = defineStore('cloud', () => {
     }
     const projectId = activeProjectId
     const actionName = `project.${input.action}`
-    if (!startAction(actionName)) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction(actionName)
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     const token = epoch
     try {
       const result = await projectActionApi(
@@ -1146,7 +1144,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: project.value! }
     } finally {
-      finishAction(actionName)
+      finish()
     }
   }
 
@@ -1196,7 +1194,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('generateCandidates')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('generateCandidates')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     candidatesStatus.value = 'loading'
     candidates.value = []
     candidatesError.value = null
@@ -1230,7 +1229,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: candidates.value }
     } finally {
-      finishAction('generateCandidates')
+      finish()
     }
   }
 
@@ -1265,7 +1264,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('createMilestone')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('createMilestone')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await createMilestoneApi(
         {
@@ -1295,7 +1295,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.milestone }
     } finally {
-      finishAction('createMilestone')
+      finish()
     }
   }
 
@@ -1346,7 +1346,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('updateMilestone')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('updateMilestone')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await updateMilestoneApi(
         {
@@ -1371,7 +1372,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.milestone }
     } finally {
-      finishAction('updateMilestone')
+      finish()
     }
   }
 
@@ -1393,7 +1394,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('reorderMilestones')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('reorderMilestones')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await reorderMilestonesApi(
         { projectId, projectRevision: projectRevision.value, order: input.order },
@@ -1412,7 +1414,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: milestones.value }
     } finally {
-      finishAction('reorderMilestones')
+      finish()
     }
   }
 
@@ -1432,7 +1434,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('completeMilestone')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('completeMilestone')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await completeMilestoneApi(
         {
@@ -1456,7 +1459,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.milestone }
     } finally {
-      finishAction('completeMilestone')
+      finish()
     }
   }
 
@@ -1483,7 +1486,8 @@ export const useCloudStore = defineStore('cloud', () => {
     const projectId = activeProjectId!
     const token = epoch
     const actionName = `milestone.${input.action}`
-    if (!startAction(actionName)) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction(actionName)
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await milestoneActionApi(
         {
@@ -1511,7 +1515,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.milestone }
     } finally {
-      finishAction(actionName)
+      finish()
     }
   }
 
@@ -1561,7 +1565,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('createTask')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('createTask')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await createTaskApi(
         {
@@ -1592,7 +1597,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.task }
     } finally {
-      finishAction('createTask')
+      finish()
     }
   }
 
@@ -1620,7 +1625,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('linkTaskToMilestone')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('linkTaskToMilestone')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await linkTaskToMilestoneApi(
         {
@@ -1650,7 +1656,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.task }
     } finally {
-      finishAction('linkTaskToMilestone')
+      finish()
     }
   }
 
@@ -1682,7 +1688,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('updateTask')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('updateTask')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await updateTaskApi(
         {
@@ -1711,7 +1718,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.task }
     } finally {
-      finishAction('updateTask')
+      finish()
     }
   }
 
@@ -1745,7 +1752,8 @@ export const useCloudStore = defineStore('cloud', () => {
     const projectId = activeProjectId!
     const token = epoch
     const actionName = `task.${input.action}`
-    if (!startAction(actionName)) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction(actionName)
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await taskActionApi(
         {
@@ -1774,7 +1782,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.task }
     } finally {
-      finishAction(actionName)
+      finish()
     }
   }
 
@@ -2129,6 +2137,51 @@ export const useCloudStore = defineStore('cloud', () => {
     }
   }
 
+  async function changeMaterialUnderstanding(
+    materialId: string,
+    change: MaterialUnderstandingChange,
+  ): Promise<ActionResult<MaterialUnderstandingWrite>> {
+    const projectId = activeProjectId
+    const blocked = ensureWritable()
+    if (blocked !== null || projectId === null) return failure(blocked ?? makeV3Error('NOT_LOADED'))
+    const material = findMaterial(materialId)
+    if (material === null || material.readOnly || !material.isCurrent || material.status !== 'parsed') {
+      return failure(makeV3Error('MATERIAL_VERSION_OUTDATED'))
+    }
+    const token = epoch
+    const version = material.materialVersion
+    const key = materialKey(materialId, version)
+    const action = 'writeMaterialUnderstanding:' + key
+    const finish = startAction(action)
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    try {
+      const result = await writeMaterialUnderstanding(projectId, materialId, version, projectRevision.value,
+        change, { signal: abortController.signal })
+      if (isStale(token, projectId) || findMaterial(materialId)?.materialVersion !== version) {
+        return failure(makeV3Error('STALE_RESPONSE'))
+      }
+      if (!result.ok) return failure(mapAbort(result.error))
+      applyRevision(result.projectRevision)
+      const item = result.data.item
+      const existing = materialUnderstanding.value[key]
+      if (item !== null && existing !== undefined) {
+        materialUnderstanding.value = {
+          ...materialUnderstanding.value,
+          [key]: existing.flatMap((current) =>
+            current.itemId !== item.itemId ? [current] : item.status === 'archived' ? [] : [item]),
+        }
+      }
+      if (result.data.added > 0) {
+        delete materialUnderstanding.value[key]
+        const refreshed = await loadMaterialUnderstanding(materialId, { version, forceRefresh: true })
+        if (!refreshed.ok) return { ...refreshed, message: '要点已保存，重新读取列表后即可查看。' }
+      }
+      return { ok: true, data: result.data }
+    } finally {
+      finish()
+    }
+  }
+
   /** 新上传的材料插到列表最前；已存在（去重命中/刷新）则原位替换 */
   function upsertMaterial(material: CloudMaterial): void {
     const index = materials.value.findIndex((item) => item.materialId === material.materialId)
@@ -2178,7 +2231,8 @@ export const useCloudStore = defineStore('cloud', () => {
       materialUpload.value = { status: 'error', error: { code: error.code, message: error.message }, lastUpload: null }
       return failure(error)
     }
-    if (!startAction('uploadMaterial')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('uploadMaterial')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     const token = epoch
     materialUpload.value = { status: 'submitting', error: null, lastUpload: materialUpload.value.lastUpload }
     try {
@@ -2226,7 +2280,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: material }
     } finally {
-      finishAction('uploadMaterial')
+      finish()
     }
   }
 
@@ -2244,7 +2298,8 @@ export const useCloudStore = defineStore('cloud', () => {
     }
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('archiveMaterial')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('archiveMaterial')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await archiveMaterialApi(projectId, materialId, projectRevision.value, {
         signal: abortController.signal,
@@ -2261,7 +2316,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.material }
     } finally {
-      finishAction('archiveMaterial')
+      finish()
     }
   }
 
@@ -2279,7 +2334,8 @@ export const useCloudStore = defineStore('cloud', () => {
     }
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('restoreMaterial')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('restoreMaterial')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await restoreMaterialApi(projectId, materialId, projectRevision.value, {
         signal: abortController.signal,
@@ -2294,7 +2350,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.material }
     } finally {
-      finishAction('restoreMaterial')
+      finish()
     }
   }
 
@@ -2318,7 +2374,8 @@ export const useCloudStore = defineStore('cloud', () => {
     }
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('reparseMaterial')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('reparseMaterial')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await reparseMaterialApi(projectId, materialId, projectRevision.value, {
         signal: abortController.signal,
@@ -2335,7 +2392,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.material }
     } finally {
-      finishAction('reparseMaterial')
+      finish()
     }
   }
 
@@ -2425,7 +2482,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('submitProgress')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('submitProgress')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await submitProgressApi(
         {
@@ -2453,7 +2511,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.progress }
     } finally {
-      finishAction('submitProgress')
+      finish()
     }
   }
 
@@ -2501,7 +2559,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('supersedeProgress')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('supersedeProgress')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await supersedeProgressApi(
         {
@@ -2542,7 +2601,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.progress }
     } finally {
-      finishAction('supersedeProgress')
+      finish()
     }
   }
 
@@ -2571,7 +2630,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('attachEvidenceToTask')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('attachEvidenceToTask')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await attachEvidenceToTaskApi(
         {
@@ -2601,7 +2661,7 @@ export const useCloudStore = defineStore('cloud', () => {
       clearFailure()
       return { ok: true, data: result.data.evidence }
     } finally {
-      finishAction('attachEvidenceToTask')
+      finish()
     }
   }
 
@@ -2655,7 +2715,8 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (!startAction('createEvidence')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('createEvidence')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await createEvidenceApi(
         {
@@ -2701,7 +2762,7 @@ export const useCloudStore = defineStore('cloud', () => {
         data: { evidence: result.data.evidence, doubt: result.data.doubt, task: result.data.task },
       }
     } finally {
-      finishAction('createEvidence')
+      finish()
     }
   }
 
@@ -2739,10 +2800,11 @@ export const useCloudStore = defineStore('cloud', () => {
     if (projectId === null || meta === null) return { ok: false, error: makeV3Error('NOT_LOADED') }
     if (!tasksHydrated.value) return { ok: false, error: makeV3Error('TASKS_NOT_AVAILABLE') }
 
+    const revision = projectRevision.value
     const context = buildAdvisorContext()
     if (!context.ok) return { ok: false, error: makeV3Error(context.code) }
-
     const confirmed = await ensureConfirmedMaterialsContext(options)
+    if (projectRevision.value !== revision) return { ok: false, error: makeV3Error('STALE_RESPONSE') }
     if (!confirmed.ok) return { ok: false, error: makeV3Error(confirmed.code) }
 
     const attach = supportsMilestoneContext('cloud')
@@ -2792,7 +2854,7 @@ export const useCloudStore = defineStore('cloud', () => {
       }
       return await requestAdvisor(base, options)
     } finally {
-      advisorInFlight = false
+      if (entryEpoch === epoch) advisorInFlight = false
     }
   }
 
@@ -2839,7 +2901,7 @@ export const useCloudStore = defineStore('cloud', () => {
         fetchImpl: options.fetchImpl,
       })
       // 过期判断：新请求接管 / 项目切换 / 退出登录，任何一个成立都丢弃
-      if (token !== advisorToken || isStale(projectToken, projectId)) {
+      if (token !== advisorToken || isStale(projectToken, projectId) || request.projectRevision !== projectRevision.value) {
         return failure(makeV3Error('STALE_RESPONSE'))
       }
       if (!result.ok) {
@@ -3041,7 +3103,7 @@ export const useCloudStore = defineStore('cloud', () => {
       }
       return await requestChat(base, question, input)
     } finally {
-      chatInFlight = false
+      if (entryEpoch === epoch) chatInFlight = false
     }
   }
 
@@ -3312,14 +3374,12 @@ export const useCloudStore = defineStore('cloud', () => {
     tasks,
     evidence,
     progress,
-    timeline,
     currentMilestoneId,
     loadingProject,
     busy,
     sync,
     lastError,
     tasksHydrated,
-    contractBlockers,
     isActionLoading,
 
     /* 材料（契约 22.8） */
@@ -3356,11 +3416,11 @@ export const useCloudStore = defineStore('cloud', () => {
     loadMaterialDetail,
     loadMaterialSegments,
     loadMaterialUnderstanding,
+    changeMaterialUnderstanding,
     buildConfirmedMaterialsContext,
     archiveMaterial,
     restoreMaterial,
     reparseMaterial,
-    loadTimeline,
     createProject,
 
     /* 项目写动作（契约 22.1） */

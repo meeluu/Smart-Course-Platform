@@ -436,6 +436,10 @@ export interface MaterialsUnderstandingSuccess extends MaterialContractIdentity 
 
 /** 契约 6.1 本轮启用的错误码 + 6.2 保留码 + 16 材料相关码 */
 export type AdvisorErrorCode =
+  | 'UNAUTHORIZED'
+  | 'PROJECT_NOT_FOUND'
+  | 'UNCONFIRMED_MATERIAL'
+  | 'MATERIAL_VERSION_OUTDATED'
   | 'INVALID_INPUT'
   /** 契约 23.1 / 23.4：v3 与 milestoneContext 的组合不成立时服务端返回它（不静默降级） */
   | 'CONTRACT_VERSION_MISMATCH'
@@ -453,7 +457,6 @@ export type AdvisorErrorCode =
   | 'MATERIAL_PARSE_FAILED'
   // 以下为契约 6.2 的保留码：服务端持久化后才会返回，前端先留分支
   | 'STALE_REVISION'
-  | 'UNAUTHORIZED'
 
 /** 能作为 fallbackReason 的原因（契约 4.3：取值来自第 6 节的失败原因码） */
 export type AdvisorFallbackReason = Extract<
@@ -675,6 +678,9 @@ export interface Recommendation extends Suggestion {
 
 /** 契约 6.1 / 16：retryable 的权威值是响应里的字段，这里只在字段缺失时兜底 */
 export const RETRYABLE_BY_CODE: Record<AdvisorErrorCode, boolean> = {
+  PROJECT_NOT_FOUND: false,
+  UNCONFIRMED_MATERIAL: false,
+  MATERIAL_VERSION_OUTDATED: false,
   INVALID_INPUT: false,
   CONTRACT_VERSION_MISMATCH: false,
   RATE_LIMITED: true,
@@ -894,6 +900,10 @@ export interface ConfirmAllUnderstandingResult {
 /* ------------------------------------------------- 错误 → 界面文案 */
 
 const ADVISOR_FAILURE_TEXT: Partial<Record<AdvisorErrorCode, string>> = {
+  UNAUTHORIZED: '登录状态已失效，请重新登录',
+  PROJECT_NOT_FOUND: '当前项目已不可用，请重新打开项目',
+  UNCONFIRMED_MATERIAL: '材料要点已变化，请重新确认后再试',
+  MATERIAL_VERSION_OUTDATED: '材料已更新，请重新读取要点后再试',
   INVALID_INPUT: '请求内容不合法，请检查后重试',
   CONTRACT_VERSION_MISMATCH: '前端与后端的契约版本不一致，本次请求已被拒绝，请刷新页面后重试',
   RATE_LIMITED: '请求过于频繁，请稍后重试',
@@ -924,7 +934,7 @@ const CHAT_FAILURE_TEXT: Partial<Record<AdvisorErrorCode, string>> = {
   MODEL_NOT_CONFIGURED: '服务端还没有接入模型，暂时回答不了，可以先按自己的判断推进',
   INTERNAL: '服务端刚才没能处理这次提问，可以稍后重试',
   STALE_REVISION: '项目状态已经变化，请重新提问',
-  UNAUTHORIZED: '这次请求没有通过服务端校验',
+  UNAUTHORIZED: '登录状态已失效，请重新登录',
   UNSUPPORTED_MATERIAL_TYPE: '这条问题里带上了当前不支持的材料类型，请先把材料改成 MD 或 TXT 再问',
   MATERIAL_TOO_LARGE: '相关材料超过 1 MB 上限，处理不了，请压缩后再问',
   EMPTY_MATERIAL: '相关材料内容为空，请检查材料后再问',

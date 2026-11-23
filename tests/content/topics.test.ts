@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { TEMPLATES, TOPICS } from '@/data/topics'
+import { TOPICS } from '@/data/topics'
+import { TEMPLATES } from '../fixtures/topicTemplates'
 
 /**
  * 题目模板内容完整性测试（owner：吴佳璐）

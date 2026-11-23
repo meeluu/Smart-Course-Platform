@@ -157,10 +157,10 @@ function clientMaterial(materialId: string, version = 1): Record<string, unknown
   }
 }
 
-async function post(body: unknown): Promise<Response> {
+async function post(body: unknown, cookie: string | null = user.cookie): Promise<Response> {
   return fetch(`${spyBase}/api/advisor/recommendations`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', ...(cookie === null ? {} : { cookie: 'scp_session=' + cookie }) },
     body: JSON.stringify(body),
   })
 }
@@ -229,4 +229,16 @@ test('归档材料返回 409 MATERIAL_VERSION_OUTDATED，不调用模型', async
   assert.equal(response.status, 409)
   assert.equal((await response.json() as { code: string }).code, 'MATERIAL_VERSION_OUTDATED')
   assert.equal(calls, 0)
+})
+
+test('云端建议在模型调用前拒绝未登录账号和其他项目成员', async () => {
+  const before = calls
+  const body = recommendationBody(clientMaterial('mat_confirmed'))
+  const unauthenticated = await post(body, null)
+  assert.equal(unauthenticated.status, 401)
+
+  const other = await registerUser(client)
+  const forbidden = await post(body, other.cookie)
+  assert.equal(forbidden.status, 404)
+  assert.equal(calls, before)
 })

@@ -389,7 +389,10 @@ function copyProfile(profile: ProjectProfile): ExportedProfile {
 }
 
 function copyMilestone(milestone: Milestone): Milestone {
-  return { t: milestone.t, s: milestone.s, p: milestone.p, sub: milestone.sub }
+  return {
+    t: milestone.t, s: milestone.s, p: milestone.p, sub: milestone.sub,
+    ...(milestone.doneCriteria === undefined ? {} : { doneCriteria: milestone.doneCriteria }),
+  }
 }
 
 function copySourceRef(ref: MaterialSourceRef): MaterialSourceRef {
@@ -623,7 +626,7 @@ export function buildLocalProjectExport(
   }
 
   const omitted = [
-    '展示投影字段（steps / evidence / doubts / banner / updated / group / members / weekly）未导出：可由任务、证据、疑问重建，导出会造成同一事实两份。',
+    '展示投影字段（steps / evidence / doubts / banner / updated / group / members）未导出：可由任务、证据、疑问重建，导出会造成同一事实两份。',
     '旧材料占位列表 materials（MaterialItem[]）未导出：已被 materialRecords 取代。',
     '论文方向 papers 未导出：来自题目模板，可随时重建。',
     'AI 检索方向 aiPapers 未导出：属于运行期生成的过程性界面状态。',

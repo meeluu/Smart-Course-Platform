@@ -16,6 +16,7 @@ export interface Milestone {
   p: number
   /** 状态说明，例如「刚启动」「未开始」 */
   sub: string
+  doneCriteria?: string
 }
 
 /** AI 顾问给出的步骤建议 */
@@ -387,8 +388,6 @@ export interface Project {
   ms: Milestone[]
   banner: string
   papers: PaperDirection[]
-  /** 近 4 周的活跃度计数 */
-  weekly: number[]
   materials: MaterialItem[]
   chat: ChatMessage[]
   /** AI 现场生成的检索方向 */
@@ -438,7 +437,6 @@ export interface Project {
 /** 云端契约版本，随写请求提交并由服务端校验 */
 export const V3_CONTRACT_VERSION = '3.0'
 /** V2 建议/聊天契约版本；无阶段上下文时继续使用 */
-export const V2_CONTRACT_VERSION = '1.0'
 
 export type V3UserStatus = 'active' | 'disabled'
 
@@ -581,19 +579,6 @@ export interface ProgressRecord {
   createdAt: string
   updatedAt: string
 }
-
-/** 契约 22.11：时间线条目；无读取端点时只作为类型预留 */
-export interface ProjectTimelineItem {
-  itemId: string
-  itemType: 'milestone' | 'task' | 'evidence' | 'progress' | 'doubt'
-  summary: string
-  milestoneId: string | null
-  taskId: string | null
-  evidenceId: string | null
-  occurredAt: string
-  details: Record<string, unknown>
-}
-
 export interface CloudProjectSummary {
   projectId: string
   name: string

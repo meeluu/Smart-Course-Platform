@@ -12,12 +12,11 @@ import type {
   Project,
   ProjectProfile,
   Task,
-  Template,
   UnderstandingBlock,
   UnderstandingBlockStatus,
 } from '@/types/platform'
 import { PROJECT_SCHEMA_VERSION } from '@/types/platform'
-import { TEMPLATES, TOPICS } from '@/data/topics'
+import { TOPICS } from '@/data/topics'
 // 建议请求：适配层负责 HTTP 与契约校验，mvpFallbacks 负责后端不可用时的本地兜底
 import {
   buildAdvisorChatRequest,
@@ -131,9 +130,6 @@ import {
 } from '@/domain/recommendation'
 import { summarizeProjectStatus } from '@/domain/projectStatus'
 import { loadPersistedState, savePersistedState } from '@/stores/persistence'
-
-/** 近 4 周的时间标签，与 mockup 一致 */
-export const WEEK_LABELS = ['8.31-9.6', '9.7-9.13', '9.14-9.20', '9.21-9.27']
 
 /** 中文序号，用于里程碑编号 */
 export const CHINESE_NUM = ['①', '②', '③', '④', '⑤', '⑥']
@@ -440,6 +436,25 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     window.scrollTo(0, 0)
   }
 
+  function addMilestone(input: { name: string; doneCriteria: string }): ActionResult<null> {
+    const project = current.value
+    if (project === undefined) return localFailure('NOT_FOUND', '请先创建项目')
+    const name = normalizeLegacyDisplayText(input.name.trim())
+    const doneCriteria = input.doneCriteria.trim()
+    if (name === '' || [...name].length > 60 || doneCriteria === '' || [...doneCriteria].length > 300) {
+      return localFailure('INVALID_INPUT', '请输入阶段名称（最多 60 字）和完成标准（最多 300 字）')
+    }
+    if (project.ms.some((milestone) => milestone.t.toLowerCase() === name.toLowerCase())) {
+      return localFailure('INVALID_INPUT', '已有同名阶段，请换一个名称')
+    }
+    const result = commit(project, () => {
+      project.ms.push({ t: name, s: 'todo', p: 0, sub: '未开始', doneCriteria })
+      project.projectRevision += 1
+      project.updated = '最近更新：新建了一个阶段'
+    })
+    return result.ok ? { ok: true, data: null } : result
+  }
+
   /**
    * 项目短名：只用于标签与地图中心，取名称前 12 个字。
    * 空白项目也用同一套规则，不读取任何模板内容。
@@ -501,12 +516,10 @@ export const useWorkbenchStore = defineStore('workbench', () => {
         return localFailure('INVALID_INPUT', '请填写自定义项目名称')
       }
     } else {
-      const found: Template | undefined = TEMPLATES[normalized.topicId]
-      if (found === undefined) {
+      if (!TOPICS.includes(normalized.topicId)) {
         toast('没有找到这个题目，请重新选择')
         return localFailure('NOT_FOUND', '没有找到这个题目，请重新选择')
       }
-      // 只取题目名称；模板里的步骤、里程碑、疑问都是示例内容，不进新项目
       name = normalized.topicId
     }
 
@@ -526,7 +539,6 @@ export const useWorkbenchStore = defineStore('workbench', () => {
       ms: [],
       banner: '',
       papers: [],
-      weekly: [0, 0, 0, 0],
       materials: [],
       chat: [],
       aiPapers: [],
@@ -2089,9 +2101,6 @@ export const useWorkbenchStore = defineStore('workbench', () => {
         project.tasks = [...project.tasks]
       }
 
-      // 提交证据 = 本周有活跃
-      if (project.weekly.length > 0) project.weekly[project.weekly.length - 1] += 1
-
       project.projectRevision += 1
       project.updated = `最近更新：提交了工作记录 · 共 ${project.evidenceRecords.length} 条`
     })
@@ -2347,6 +2356,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
     topics: TOPICS,
     toast,
     showCreate,
+    addMilestone,
     // 契约 3.2 的六个 action
     createProject,
     selectProject,

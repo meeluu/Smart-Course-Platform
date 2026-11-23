@@ -251,13 +251,18 @@ test('聊天成功后 user + assistant 在同一会话写入', async () => {
   }
 })
 
-test('本地项目与未登录都跳过落库，sessionId/messageId 为 null', async () => {
+test('云端聊天要求项目归属与有效登录，本地 v2 仍可答疑', async () => {
   const { client, user, project } = await setup()
   try {
     const local = await chat(client, user, 'prj_local_not_in_cloud', 1)
-    assert.equal(local.response.status, 200)
-    assert.equal(local.body.sessionId, null)
-    assert.equal(local.body.messageId, null)
+    assert.equal(local.response.status, 404)
+    assert.equal(local.body.code, 'PROJECT_NOT_FOUND')
+
+    const stateless = await client.request('/api/advisor/chat', {
+      method: 'POST',
+      body: chatBody('prj_local_not_in_cloud', 1, { promptVersion: 'advisor-chat-v2', milestoneContext: undefined }),
+    })
+    assert.equal(stateless.status, 200)
 
     // chat() 总是带 cookie；这里单独发一个无 cookie 请求
     const noCookie = await client.request('/api/advisor/chat', {
@@ -265,9 +270,8 @@ test('本地项目与未登录都跳过落库，sessionId/messageId 为 null', a
       body: chatBody(project.projectId, project.projectRevision),
     })
     const noCookieBody = (await noCookie.json()) as Json
-    assert.equal(noCookie.status, 200)
-    assert.equal(noCookieBody.sessionId, null)
-    assert.equal(noCookieBody.messageId, null)
+    assert.equal(noCookie.status, 401)
+    assert.equal(noCookieBody.code, 'UNAUTHORIZED')
     assert.equal(countMessagesForProject(client, project.projectId), 0)
 
     // 有 cookie 的 normal 请求仍能落库，证明上面不是全局关闭

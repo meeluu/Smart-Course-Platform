@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http'
 import type { V3Database } from './db.js'
 import type { AdvisorProvider } from '../advisor/types.js'
 import { defaultDatabasePath, openV3Database } from './db.js'
+import { pruneIdempotent } from './idempotency.js'
 import { DEFAULT_ALLOWED_ORIGINS } from './http.js'
 import { createV3ConsoleLogger, silentV3Logger, type V3Logger } from './logger.js'
 import {
@@ -103,6 +104,7 @@ export function createV3Runtime(options: V3RuntimeOptions = {}): V3Runtime {
   const now = options.now ?? (() => new Date())
 
   let db: V3Database | null = null
+  let nextIdempotencyCleanup = 0
 
   return {
     allowedOrigins,
@@ -124,12 +126,18 @@ export function createV3Runtime(options: V3RuntimeOptions = {}): V3Runtime {
           logger.warn('未配置邀请码哈希，注册接口将拒绝所有请求', { category: 'auth.register' })
         }
       }
+      const currentTime = now()
+      if (currentTime.getTime() >= nextIdempotencyCleanup) {
+        pruneIdempotent(db, currentTime.toISOString())
+        nextIdempotencyCleanup = currentTime.getTime() + 60 * 60 * 1000
+      }
       return db
     },
     close() {
       if (db !== null) {
         db.close()
         db = null
+        nextIdempotencyCleanup = 0
       }
     },
   }

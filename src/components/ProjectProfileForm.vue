@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
+import { normalizeProjectProfile, validateProjectProfileInput } from '@/domain/materials'
+import { useCloudStore } from '@/stores/cloud'
 import { useWorkbenchStore } from '@/stores/workbench'
-import type { ProjectProfile } from '@/types/platform'
+import type { CloudProject, ProjectProfile } from '@/types/platform'
 
 /**
  * 项目资料表单
@@ -27,11 +29,16 @@ const props = withDefaults(
      * 两者字段、id、保存逻辑完全一致。
      */
     layout?: 'stack' | 'wide'
+    cloudProject?: CloudProject
   }>(),
   { layout: 'stack' },
 )
 
 const store = useWorkbenchStore()
+const cloud = useCloudStore()
+const profile = computed(() => props.cloudProject?.profile ?? store.basicInfo)
+const projectId = computed(() => props.cloudProject?.projectId ?? store.current?.projectId)
+const readOnly = computed(() => props.cloudProject?.status === 'archived')
 
 /** 六个字段的本地草稿；`memberNames` 在输入框里是逗号分隔的一行文本 */
 const draft = reactive({
@@ -53,7 +60,7 @@ function textOf(value: string | null | undefined): string {
 
 /** 用 store 中的资料重建草稿；空值一律显示成空串 */
 function syncFromStore(): void {
-  const info = store.basicInfo
+  const info = profile.value
   draft.goal = textOf(info?.goal)
   draft.expectedOutcome = textOf(info?.expectedOutcome)
   draft.memberText = (info?.memberNames ?? []).join('、')
@@ -63,11 +70,11 @@ function syncFromStore(): void {
 }
 
 /** store 里资料的稳定签名：只有它变化才说明"资料本身"变了 */
-const storeProfileSignature = computed(() => JSON.stringify(store.basicInfo))
+const storeProfileSignature = computed(() => JSON.stringify(profile.value))
 
 /** 切换项目：以 store 为准重建，并把上一个项目的提示清掉 */
 watch(
-  () => store.current?.projectId,
+  projectId,
   () => {
     syncFromStore()
     savedHint.value = ''
@@ -94,7 +101,7 @@ function parseMembers(text: string): string[] {
 
 /** 已经有内容的字段个数：用于「已填写 N 项」与空状态判断 */
 const filledCount = computed(() => {
-  const info = store.basicInfo
+  const info = profile.value
   if (info === null) return 0
   const values: Array<string | null> = [
     info.goal,
@@ -111,7 +118,8 @@ const hasAnyContent = computed(() => filledCount.value > 0)
 
 /** 表单是否与 store 一致：全部为空说明这次保存清空了所有内容 */
 async function save(): Promise<void> {
-  if (saving.value) return
+  if (saving.value || readOnly.value) return
+  const target = projectId.value
   saving.value = true
   savedHint.value = ''
   errorHint.value = ''
@@ -119,14 +127,23 @@ async function save(): Promise<void> {
   try {
     // 空字符串交给 store 归一为 null（契约 13.1 约定 1）；这里只负责把
     // 「成员姓名」这一行拆成数组
-    const result = store.updateProjectProfile({
+    const input = {
       goal: draft.goal,
       expectedOutcome: draft.expectedOutcome,
       memberNames: parseMembers(draft.memberText),
       researchPeriod: draft.researchPeriod,
       scope: draft.scope,
       outOfScope: draft.outOfScope,
-    })
+    }
+    const invalid = validateProjectProfileInput(input)
+    if (invalid !== null) {
+      errorHint.value = invalid
+      return
+    }
+    const result = props.cloudProject
+      ? await cloud.updateProject({ projectId: props.cloudProject.projectId, profile: normalizeProjectProfile(input) })
+      : store.updateProjectProfile(input)
+    if (projectId.value !== target) return
 
     if (!result.ok) {
       errorHint.value = result.message
@@ -151,7 +168,7 @@ function resetFromStore(): void {
 defineExpose({ resetFromStore })
 
 /** 只用于展示：当前进请求的形态（页面不显示字段名，只用来判断「是否已进建议」） */
-const inRequest = computed<ProjectProfile | null>(() => store.projectProfile)
+const inRequest = computed<ProjectProfile | null>(() => props.cloudProject?.profile ?? store.projectProfile)
 </script>
 
 <template>
@@ -209,7 +226,7 @@ const inRequest = computed<ProjectProfile | null>(() => store.projectProfile)
     </div>
 
     <div class="form-actions profile-foot">
-      <button class="btn primary" type="submit" :disabled="saving">
+      <button class="btn primary" type="submit" :disabled="saving || readOnly">
         {{ saving ? '保存中…' : '保存项目资料' }}
       </button>
       <p v-if="savedHint" class="hint ok">{{ savedHint }}</p>

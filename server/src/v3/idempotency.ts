@@ -132,7 +132,7 @@ export function saveIdempotent(
   ).run(userId, key, fingerprint, statusCode, JSON.stringify(body), nowIso, expiresAt)
 }
 
-/** 清理过期记录；写请求成功后顺带执行，不启动后台任务 */
+/** 清理过期记录；V3 运行时按访问间隔调用 */
 export function pruneIdempotent(db: V3Database, nowIso: string): void {
   db.prepare('DELETE FROM idempotency_records WHERE expires_at <= ?').run(nowIso)
 }

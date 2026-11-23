@@ -8,7 +8,7 @@ import PapersView from '@/views/PapersView.vue'
  * ----------------------------------------------------------------------------
  * 这个页面最大的风险是「把降级说成零结果」，所以用例按状态逐条钉：
  *   idle / loading / fallback / error（保留旧结果）/ ready（有结果、零结果）。
- * 另外两条硬规则也在这里测：重试复用 requestId、没有 openAccessUrl 时只给 DOI。
+ * 另外两条硬规则也在这里测：重试发起新请求、没有 openAccessUrl 时只给 DOI。
  */
 const mocked = vi.hoisted(() => ({
   platform: {
@@ -227,28 +227,13 @@ describe('论文推荐页', () => {
     expect(wrapper.text()).not.toContain('不是「没有相关论文」')
   })
 
-  it('重试沿用同一个 requestId，换检索词则开新请求', async () => {
-    setPapers({ status: 'error', requestId: 'req-retry', error: { code: 'X', message: '失败' } })
-    mocked.cloud.searchPapers.mockResolvedValue({ ok: false, code: 'X', message: '失败' })
-
+  it('重试使用保存的检索词并发起新请求', async () => {
+    setPapers({ status: 'error', query: '波浪高度预测', requestId: 'req-retry', error: { code: 'X', message: '失败' } })
     const wrapper = mount(PapersView)
-    await wrapper.get('#paper-query').setValue('波浪高度预测')
-    await wrapper.get('form').trigger('submit')
-
-    // 第一次检索：不传 requestId，由数据层生成
+    await wrapper.get('.notice-error button').trigger('click')
+    expect(mocked.cloud.searchPapers).toHaveBeenCalledTimes(1)
     expect(mocked.cloud.searchPapers).toHaveBeenLastCalledWith({ query: '波浪高度预测', limit: 5 })
 
-    await wrapper.get('.notice-error button').trigger('click')
-
-    // 重试：沿用上一次的 requestId
-    expect(mocked.cloud.searchPapers).toHaveBeenLastCalledWith({
-      query: '波浪高度预测',
-      limit: 5,
-      requestId: 'req-retry',
-    })
-
-    // 换检索词：不带旧 requestId
-    setPapers({ status: 'error', requestId: 'req-retry', error: { code: 'X', message: '失败' } })
     await wrapper.get('#paper-query').setValue('叶绿素重建')
     await wrapper.get('form').trigger('submit')
     expect(mocked.cloud.searchPapers).toHaveBeenLastCalledWith({ query: '叶绿素重建', limit: 5 })

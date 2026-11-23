@@ -198,7 +198,7 @@ defineExpose({ chooseReplace })
 
 .mu-selected {
   font-size: 12.5px;
-  color: #41504b;
+  color: var(--ink-2);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -219,47 +219,47 @@ defineExpose({ chooseReplace })
   text-align: center;
   padding: 4px 6px;
   border-radius: 8px;
-  border: 1px solid #e1e6e2;
-  color: #8b968f;
-  background: #f8faf8;
+  border: 1px solid var(--line);
+  color: var(--ink-4);
+  background: var(--surface-2);
 }
 
 .mu-step.is-active {
-  border-color: #c4d8ea;
-  color: #0e3e73;
-  background: #eaf1f8;
+  border-color: var(--accent-line);
+  color: var(--accent-deep);
+  background: var(--accent-soft);
 }
 
 .mu-step.is-done {
-  border-color: #c9dfd2;
-  color: #1b6b4a;
-  background: #eaf2ed;
+  border-color: var(--ok-line);
+  color: var(--ok);
+  background: var(--ok-soft);
 }
 
 .mu-state {
   margin-top: 8px;
   font-size: 12.5px;
-  color: #41504b;
+  color: var(--ink-2);
   line-height: 1.6;
 }
 
 .mu-hint {
   font-size: 12.5px;
-  color: #8b968f;
+  color: var(--ink-4);
   line-height: 1.6;
 }
 
 .mu-note {
   margin-top: 6px;
   font-size: 12.5px;
-  color: #8a5a00;
+  color: var(--warn);
   line-height: 1.6;
 }
 
 .mu-notice {
   margin-top: 6px;
   font-size: 12.5px;
-  color: #1b6b4a;
+  color: var(--ok);
   line-height: 1.6;
 }
 

@@ -20,7 +20,7 @@ import { listProjects } from '@/services/projectsApi'
 import { makeV3Error, type V3ApiError } from '@/services/v3Http'
 import { clearCloudDrafts } from '@/components/cloudDrafts'
 import type { ActionResult } from '@/domain/recommendation'
-import type { AuthSnapshot, AuthStatus, CloudProjectSummary, V3User } from '@/types/platform'
+import type { AuthSnapshot, AuthStatus, CloudProjectSummary } from '@/types/platform'
 import { useCloudStore } from './cloud'
 import { useMigrationStore } from './migration'
 
@@ -240,12 +240,8 @@ export const useSessionStore = defineStore('session', () => {
     return result.ok ? { ok: true, data: result.data } : failure(result.error)
   }
 
-  /** 任一 V3 接口返回 401 时由 UI/调用方通知 store 清理内存态 */
-  function noteUnauthorized(message?: string): void {
+  function noteUnauthorized(): void {
     clearSession()
-    if (message !== undefined) {
-      auth.value = { status: 'unauthenticated', user: null, sessionExpiresAt: null }
-    }
   }
 
   /** 供测试/应用启动时重置内存态；不会触碰 localStorage */
@@ -258,10 +254,6 @@ export const useSessionStore = defineStore('session', () => {
     projectsError.value = null
     restoreInFlight = null
     resetCloudState()
-  }
-
-  function cachedUser(): V3User | null {
-    return auth.value.user
   }
 
   return {
@@ -279,6 +271,5 @@ export const useSessionStore = defineStore('session', () => {
     logout,
     noteUnauthorized,
     resetInMemory,
-    cachedUser,
   }
 })

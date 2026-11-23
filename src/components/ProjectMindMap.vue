@@ -589,7 +589,7 @@ onBeforeUnmount(() => {
 
 /* 项目本体：唯一使用实心强调色的节点 */
 .root-shell { fill: var(--accent); }
-.root-title { font-size: 13.5px; font-weight: 600; fill: #fff; }
+.root-title { font-size: 13.5px; font-weight: 600; fill: var(--on-accent); }
 .root-meta { font-size: 11.5px; fill: rgba(255, 255, 255, .78); }
 
 /* 有序揭示：同屏最多 12 段，40ms 一段 */

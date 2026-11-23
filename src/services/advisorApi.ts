@@ -504,6 +504,7 @@ async function requestOnce(
 ): Promise<AdvisorApiResult> {
   const result = await requestJson(ADVISOR_RECOMMENDATIONS_PATH, {
     method: 'POST',
+    credentials: 'include',
     body: request,
     timeoutMs: options.timeoutMs,
     signal: options.signal,

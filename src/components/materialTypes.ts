@@ -9,21 +9,6 @@
 
 /* ------------------------------------------------ 项目基本信息（契约 13.1） */
 
-export interface ProfileFormValue {
-  /** 项目目标 */
-  goal: string
-  /** 预期结果或交付物 */
-  expectedOutcome: string
-  /** 项目成员姓名 */
-  memberNames: string[]
-  /** 研究周期（本轮为自由文本） */
-  researchPeriod: string
-  /** 项目范围 */
-  scope: string
-  /** 暂不处理的内容 */
-  outOfScope: string
-}
-
 /** 与契约 13.1 一致的输入上限 */
 export const PROFILE_LIMITS = {
   text: 300,
@@ -31,17 +16,6 @@ export const PROFILE_LIMITS = {
   members: 10,
   memberName: 30,
 } as const
-
-export function emptyProfileValue(): ProfileFormValue {
-  return {
-    goal: '',
-    expectedOutcome: '',
-    memberNames: [''],
-    researchPeriod: '',
-    scope: '',
-    outOfScope: '',
-  }
-}
 
 /* ---------------------------------------------- 材料（契约 14.1 / 14.2） */
 
@@ -80,12 +54,6 @@ export function materialTypeOf(name: string): MaterialFileType | null {
   if (lower.endsWith('.md')) return 'md'
   if (lower.endsWith('.txt')) return 'txt'
   return null
-}
-
-export function formatMaterialSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 /* ---------------------------------------------- 理解草稿（契约 14.3） */

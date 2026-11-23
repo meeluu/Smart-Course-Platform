@@ -139,7 +139,6 @@ export function toWorkbenchProjectView(
         ? `云端项目：${activeMilestones.length} 个阶段，${stats.total} 个任务，已完成 ${stats.done} 个。`
         : `云端项目：${activeMilestones.length} 个阶段，暂无任务。`,
     papers: [],
-    weekly: [0, 0, 0, 0],
     materials: [],
     chat: [],
     aiPapers: [],

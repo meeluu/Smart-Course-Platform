@@ -390,7 +390,7 @@ export function buildLocalMigrationRequest(
   const nowIso = now.toISOString()
   const milestoneByKey = new Map<string, LocalMigrationMilestoneInput>()
   const milestones: LocalMigrationMilestoneInput[] = []
-  const pushMilestone = (nameValue: string, status: LocalMigrationMilestoneInput['status']) => {
+  const pushMilestone = (nameValue: string, status: LocalMigrationMilestoneInput['status'], doneCriteria?: string) => {
     const normalized = normalizeMilestoneName(nameValue)
     if (normalized === '') return null
     const existing = milestoneByKey.get(normalized)
@@ -400,7 +400,7 @@ export function buildLocalMigrationRequest(
       clientId: `ms_local_${milestones.length + 1}`,
       name: truncate(normalized, 60),
       goal: null,
-      doneCriteria: null,
+      doneCriteria: doneCriteria?.trim() || null,
       dueAt: null,
       status,
       orderIndex: milestones.length,
@@ -416,7 +416,7 @@ export function buildLocalMigrationRequest(
     }
     const status =
       item.s === 'done' ? 'completed' : item.s === 'cur' ? 'active' : 'planned'
-    if (pushMilestone(item.t, status) === null) {
+    if (pushMilestone(item.t, status, item.doneCriteria) === null) {
       return migrationFailure('MIGRATION_TOO_LARGE')
     }
   }

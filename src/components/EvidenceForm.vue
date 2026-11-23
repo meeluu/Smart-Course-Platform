@@ -179,7 +179,7 @@ defineExpose({ reset })
 .evidence-form .form-actions { margin-top: 18px; display: block; }
 .evidence-form button.submit {
   width: 100%; min-height: 44px;
-  background: var(--accent); color: #fff;
+  background: var(--accent); color: var(--on-accent);
   border: 0; border-radius: var(--r-sm);
   font-size: 14.5px; font-weight: 600;
   transition: background var(--dur-1) var(--ease);

@@ -183,6 +183,12 @@ test('请求体不是合法 JSON 时 requestId 为 null', async () => {
   assert.equal(body.requestId, null)
 })
 
+test('JSON null 返回校验错误，不让请求一直等待', async () => {
+  const response = await post(null)
+  assert.equal(response.status, 400)
+  assert.equal((await response.json() as { code: string }).code, 'INVALID_INPUT')
+})
+
 test('非 POST 方法返回 405 且带 Allow 头', async () => {
   const response = await fetch(`${baseUrl}${PATH}`)
   assert.equal(response.status, 405)

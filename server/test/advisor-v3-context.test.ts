@@ -1,3 +1,4 @@
+import { createSession } from '../src/v3/auth.js'
 import { after, before, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -152,6 +153,7 @@ function blankContext(): Record<string, unknown> {
 
 let server: ReturnType<typeof createApp>
 let baseUrl: string
+let sessionToken: string
 let tempDir: string
 
 function seedContextFixture(runtime: ReturnType<typeof createV3Runtime>): void {
@@ -240,6 +242,7 @@ before(async () => {
   tempDir = mkdtempSync(path.join(tmpdir(), 'advisor-v3-context-'))
   const runtime = createV3Runtime({ databasePath: path.join(tempDir, 'v3.sqlite') })
   seedContextFixture(runtime)
+  sessionToken = createSession(runtime.getDb(), 'usr_v3_context', runtime.now(), runtime).token
   server = createApp(config, {
     logger: silentLogger,
     v3Runtime: runtime,
@@ -262,7 +265,7 @@ after(async () => {
 async function post(path: string, payload: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
   const response = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', cookie: 'scp_session=' + sessionToken },
     body: JSON.stringify(payload),
   })
   return { status: response.status, body: (await response.json()) as Record<string, unknown> }

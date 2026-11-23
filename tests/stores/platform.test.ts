@@ -251,8 +251,8 @@ describe('云端项目列表与切换', () => {
           makeProjectSummary({ projectId: 'prj_b', name: '项目 B' }),
         ])
       }
-      if (init.method === 'GET' && url.endsWith('/api/projects/prj_a')) return detailA.promise
-      if (init.method === 'GET' && url.endsWith('/api/projects/prj_b')) {
+      if (init.method === 'GET' && url.endsWith('/api/projects/prj_a?includeArchivedMilestones=true')) return detailA.promise
+      if (init.method === 'GET' && url.endsWith('/api/projects/prj_b?includeArchivedMilestones=true')) {
         return readRoutes(projectB, 'prj_b')
       }
       if (url.includes('/api/projects/prj_a/evidence') || url.includes('/api/projects/prj_a/progress')) {
@@ -292,7 +292,7 @@ describe('退出登录', () => {
     installFetch((url, init) => {
       if (url.endsWith('/api/auth/me')) return meResponse()
       if (url.endsWith('/api/projects')) return listResponse()
-      if (init.method === 'GET' && url.endsWith('/api/projects/prj_1')) {
+      if (init.method === 'GET' && url.endsWith('/api/projects/prj_1?includeArchivedMilestones=true')) {
         return jsonResponse(
           readEnvelope({ project: projectFixture('prj_1', '云端项目') }, 'prj_1', 1),
         )

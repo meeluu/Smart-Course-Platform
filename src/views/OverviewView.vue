@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, defineAsyncComponent, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AmbientField from '@/components/AmbientField.vue'
-import CloudProjectWorkbench from '@/components/CloudProjectWorkbench.vue'
 import ProjectCreate from '@/components/ProjectCreate.vue'
 import WorkbenchView from '@/views/WorkbenchView.vue'
 import { useActiveProject } from '@/composables/useActiveProject'
 import { useWorkbenchStore } from '@/stores/workbench'
+
+/**
+ * 云端工作台按需加载：本地模式不会渲染它，因此首屏不必下载这份代码。
+ * 它只在 `isCloud` 为真时进入渲染，动态 import 也就在那一刻才发生。
+ */
+const CloudProjectWorkbench = defineAsyncComponent(() => import('@/components/CloudProjectWorkbench.vue'))
 
 /**
  * 总览
@@ -18,7 +23,7 @@ const router = useRouter()
 const store = useWorkbenchStore()
 const { isCloud, hasProject, name, goal, short } = useActiveProject()
 
-const cloudWorkbench = ref<InstanceType<typeof CloudProjectWorkbench> | null>(null)
+const cloudWorkbench = ref<{ startCreate: () => void } | null>(null)
 const creating = computed(() => !isCloud.value && store.creating)
 
 const localMeta = computed(() => {

@@ -1,4 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { MATERIAL_UNDERSTANDING_V3_PROMPT_VERSION } from '../materials/types.js'
+import type { DraftItem, UnderstandingDraft } from '../materials/types.js'
+import type { MaterialsService } from '../materials/understanding.js'
+import { newId } from './ids.js'
 import { transaction, type V3Database } from './db.js'
 import {
   assertProjectRevision,
@@ -26,6 +30,7 @@ import {
 import { lookupIdempotent, requestFingerprint, saveIdempotent } from './idempotency.js'
 import type { AuthContext } from './auth.js'
 import type { V3Runtime } from './runtime.js'
+import { isMaterialArchived } from './materialReads.js'
 
 /**
  * 材料理解草稿五动作（docs/contracts.md 22.7 / v3.2）
@@ -469,4 +474,121 @@ export async function handleConfirmAllDraft(
     }
     throw error
   }
+}
+
+const DRAFT_KINDS = ['goalCandidates', 'outcomeCandidates', 'dataNotes', 'methodNotes', 'openQuestions'] as const
+
+export async function handleGenerateMaterialDraft(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runtime: V3Runtime,
+  auth: AuthContext,
+  projectId: string,
+  materialId: string,
+  service: MaterialsService,
+): Promise<void> {
+  try {
+    const { ctx } = await prepare(req, runtime, auth, projectId, materialId, {
+      requireItem: false,
+      method: 'POST',
+      operation: 'draft.generate',
+      resource: projectId + '/' + materialId,
+    })
+    const { db, material, materialVersion } = ctx
+    if (isMaterialArchived(material)) throw new V3Error('MATERIAL_VERSION_OUTDATED')
+    if (material.status !== 'parsed' || (material.type !== 'md' && material.type !== 'txt')) {
+      throw new V3Error('MATERIAL_PARSE_FAILED')
+    }
+    const segments = db.prepare(
+      "SELECT segment_id AS segmentId, start_line AS startLine, end_line AS endLine, text " +
+      "FROM material_segments WHERE material_id = ? AND material_version = ? " +
+      "ORDER BY idx LIMIT 100",
+    ).all(materialId, materialVersion) as Array<{ segmentId: string; startLine: number; endLine: number; text: string }>
+    if (segments.length === 0) throw invalidInput('这份材料没有可生成要点的片段')
+
+    const project = loadProject(db, auth.user.user_id, projectId)
+    const result = await service.understandV3({
+      requestId: ctx.requestId,
+      projectId,
+      projectRevision: ctx.projectRevision,
+      projectName: project.name,
+      promptVersion: MATERIAL_UNDERSTANDING_V3_PROMPT_VERSION,
+      materials: [{ materialId, version: materialVersion, name: material.name, type: material.type, segments }],
+    })
+    if (!result.ok) throw new V3Error('INTERNAL')
+
+    const payload = transaction(db, () => {
+      const now = runtime.now()
+      const nowText = now.toISOString()
+      const replay = lookupIdempotent(db, auth.user.user_id, ctx.idempotencyKey, ctx.fingerprint, nowText)
+      if (replay !== null) throw new ReplayResponse(replay.statusCode, replay.body)
+      const currentProject = loadProject(db, auth.user.user_id, projectId)
+      assertProjectWritable(currentProject)
+      assertProjectRevision(currentProject, ctx.projectRevision)
+
+      const added = result.source === 'model' ? insertGeneratedDraft(ctx, result.draft, now, new Set(segments.map((segment) => segment.segmentId))) : 0
+      const response = successBody(ctx.requestId, projectId, {
+        projectRevision: ctx.projectRevision,
+        replayed: false,
+        data: {
+          added,
+          notice: result.source === 'fallback'
+            ? '暂时无法生成材料要点，请稍后重试。原片段和已有要点已保留。'
+            : added === 0 ? '没有新的要点可加入，已有要点已保留。' : null,
+        },
+      })
+      if (result.source === 'model') {
+        saveIdempotent(db, auth.user.user_id, ctx.idempotencyKey, ctx.fingerprint, 200, response, nowText)
+      }
+      return response
+    })
+    sendV3Json(res, 200, payload)
+  } catch (error) {
+    if (error instanceof ReplayResponse) {
+      sendV3Json(res, error.statusCode, error.body)
+      return
+    }
+    throw error
+  }
+}
+
+function draftSignature(kind: string, text: string, sources: DraftItem['sources']): string {
+  return JSON.stringify([kind, text, [...new Set(sources.map((source) => source.segmentId))].sort()])
+}
+
+function insertGeneratedDraft(
+  ctx: DraftContext,
+  draft: UnderstandingDraft,
+  now: Date,
+  segmentIds: ReadonlySet<string>,
+): number {
+  const { db, projectId, materialId, materialVersion } = ctx
+  const rows = db.prepare(
+    'SELECT * FROM understanding_items WHERE project_id = ? AND material_id = ? AND material_version = ?',
+  ).all(projectId, materialId, materialVersion) as UnderstandingItemRow[]
+  const existing = new Set(rows.map((row) => {
+    const item = toUnderstandingItemDto(db, row, ctx.material.name)
+    return draftSignature(row.kind, row.original_text, item.sources)
+  }))
+  const insert = db.prepare(
+    "INSERT INTO understanding_items " +
+    "(item_id, project_id, material_id, material_version, kind, text, original_text, sources_json, " +
+    "status, source, revision, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'model', 1, ?, ?)",
+  )
+  const nowText = now.toISOString()
+  let added = 0
+  for (const kind of DRAFT_KINDS) {
+    for (const item of draft[kind]) {
+      const sources = item.sources.filter((source) =>
+        source.materialId === materialId && source.materialVersion === materialVersion && segmentIds.has(source.segmentId))
+      if (sources.length === 0) continue
+      const signature = draftSignature(kind, item.text, sources)
+      if (existing.has(signature)) continue
+      insert.run(newId('cnd', now.getTime()), projectId, materialId, materialVersion, kind,
+        item.text, item.text, JSON.stringify(sources), nowText, nowText)
+      existing.add(signature)
+      added += 1
+    }
+  }
+  return added
 }

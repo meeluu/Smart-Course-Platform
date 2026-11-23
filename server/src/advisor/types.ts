@@ -207,6 +207,8 @@ export type AdvisorSource = 'model' | 'fallback'
 export type AdvisorErrorCode =
   | 'INVALID_INPUT'
   | 'CONTRACT_VERSION_MISMATCH'
+  | 'UNAUTHORIZED'
+  | 'PROJECT_NOT_FOUND'
   | 'UNCONFIRMED_MATERIAL'
   | 'MATERIAL_VERSION_OUTDATED'
   | 'RATE_LIMITED'
@@ -221,6 +223,8 @@ export type AdvisorFallbackReason = Exclude<
   AdvisorErrorCode,
   | 'INVALID_INPUT'
   | 'CONTRACT_VERSION_MISMATCH'
+  | 'UNAUTHORIZED'
+  | 'PROJECT_NOT_FOUND'
   | 'UNCONFIRMED_MATERIAL'
   | 'MATERIAL_VERSION_OUTDATED'
   | 'INTERNAL'
@@ -231,6 +235,8 @@ export type AdvisorRuntimeErrorCode = Exclude<
   AdvisorErrorCode,
   | 'INVALID_INPUT'
   | 'CONTRACT_VERSION_MISMATCH'
+  | 'UNAUTHORIZED'
+  | 'PROJECT_NOT_FOUND'
   | 'UNCONFIRMED_MATERIAL'
   | 'MATERIAL_VERSION_OUTDATED'
 >

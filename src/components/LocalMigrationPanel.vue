@@ -23,7 +23,7 @@ function candidateLabel(candidate: LocalMigrationCandidate): string {
   <section v-if="props.candidates.length" class="migration-panel card" aria-labelledby="migration-title">
     <div class="card-h">
       <span id="migration-title">发现本地项目</span>
-      <span class="tag" style="background:#fbf3e4;color:#8a5a00;border:1px solid #e8d3a8;">
+      <span class="tag" style="background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line);">
         需要确认
       </span>
     </div>
@@ -66,11 +66,11 @@ function candidateLabel(candidate: LocalMigrationCandidate): string {
 
 <style scoped>
 .migration-panel { max-width: 760px; margin: 0 auto; }
-.migration-copy { color:#65716c; line-height:1.7; margin-bottom:12px; }
-.migration-row { display:flex; align-items:center; justify-content:space-between; gap:16px; border-top:1px dashed #ecefec; padding:12px 0; }
-.migration-row p { margin-top:4px; font-size:12px; color:#8b968f; }
+.migration-copy { color:var(--ink-3); line-height:1.7; margin-bottom:12px; }
+.migration-row { display:flex; align-items:center; justify-content:space-between; gap:16px; border-top:1px dashed var(--line-soft); padding:12px 0; }
+.migration-row p { margin-top:4px; font-size:12px; color:var(--ink-4); }
 .migration-actions { flex-shrink:0; }
-.migration-error { color:#8a5a00 !important; }
-.migration-ok { color:#1b6b4a; font-size:12px; }
+.migration-error { color:var(--warn) !important; }
+.migration-ok { color:var(--ok); font-size:12px; }
 @media (max-width:560px) { .migration-row { align-items:flex-start; flex-direction:column; } }
 </style>

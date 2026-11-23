@@ -51,7 +51,7 @@ function routesFor(
     const handled = chat(url, init)
     if (handled !== undefined) return handled
     if (init.method !== 'GET') return undefined
-    if (url.endsWith(`/api/projects/${project.projectId}`)) {
+    if (url.endsWith(`/api/projects/${project.projectId}?includeArchivedMilestones=true`)) {
       return jsonResponse(readEnvelope({ project }, project.projectId, project.projectRevision))
     }
     if (url.includes(`/api/projects/${project.projectId}/evidence`)) {

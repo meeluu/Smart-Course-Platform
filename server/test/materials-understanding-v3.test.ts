@@ -6,6 +6,7 @@ import { createMaterialsService } from '../src/materials/understanding.js'
 import {
   createProject,
   createTestClient,
+  envelope,
   registerUser,
   uuid,
   type LoggedInUser,
@@ -547,6 +548,68 @@ test('多材料 segments 分别回填来源，合并为一份五块草稿', asyn
     assert.equal(draft.goalCandidates[0]?.sources[0]?.startLine, 3)
     assert.equal(draft.goalCandidates[1]?.sources[0]?.materialName, '材料乙.md')
     assert.equal(draft.goalCandidates[1]?.sources[0]?.startLine, 8)
+  } finally {
+    await client.close()
+  }
+})
+
+test('云端上传后生成待确认要点，确认和重新生成保留已有内容', async () => {
+  const recorder = recordingProvider()
+  const { client, user, project } = await setup(recorder.provider)
+  const base = '/api/projects/' + project.projectId + '/materials/'
+  try {
+    const upload = await client.request(base.slice(0, -1), {
+      method: 'POST',
+      cookie: user.cookie,
+      body: envelope(project.projectId, project.projectRevision, {
+        name: '实验说明.md',
+        contentBase64: Buffer.from('课程实验要求核对观测数据和字段。').toString('base64'),
+      }),
+    })
+    assert.equal(upload.status, 200)
+    const uploaded = await upload.json() as {
+      projectRevision: number
+      data: { material: { materialId: string; materialVersion: number } }
+    }
+    const { materialId, materialVersion } = uploaded.data.material
+    const path = base + materialId + '/understanding'
+    const generation = await client.request(path + '/generate', {
+      method: 'POST', cookie: user.cookie,
+      body: envelope(project.projectId, uploaded.projectRevision, { materialVersion }),
+    })
+    assert.equal(generation.status, 200)
+    const generated = await generation.json() as { projectRevision: number; replayed: boolean; data: { added: number } }
+    assert.equal(generated.replayed, false)
+    assert.equal(generated.data.added, 5)
+    assert.equal(generated.projectRevision, uploaded.projectRevision)
+    assert.equal(recorder.calls, 1)
+
+    const read = await client.request(path, { cookie: user.cookie })
+    const draft = await read.json() as {
+      data: { items: Array<{ itemId: string; revision: number; status: string; sources: unknown[] }> }
+    }
+    assert.equal(draft.data.items.length, 5)
+    assert.ok(draft.data.items.every((item) => item.status === 'pending' && item.sources.length === 1))
+    const first = draft.data.items[0]!
+    const confirmed = await client.request(path + '/items/' + first.itemId + '/confirm', {
+      method: 'POST', cookie: user.cookie,
+      body: envelope(project.projectId, generated.projectRevision, {
+        materialVersion, itemId: first.itemId, expectedRevision: first.revision,
+      }),
+    })
+    assert.equal(confirmed.status, 200)
+    const confirmation = await confirmed.json() as { projectRevision: number; data: { item: { status: string } } }
+    assert.equal(confirmation.data.item.status, 'confirmed')
+    const again = await client.request(path + '/generate', {
+      method: 'POST', cookie: user.cookie,
+      body: envelope(project.projectId, confirmation.projectRevision, { materialVersion }),
+    })
+    assert.equal(again.status, 200)
+    assert.equal((await again.json() as { data: { added: number } }).data.added, 0)
+    const refreshed = await client.request(path, { cookie: user.cookie })
+    const restored = await refreshed.json() as typeof draft
+    assert.equal(restored.data.items.length, 5)
+    assert.equal(restored.data.items.find((item) => item.itemId === first.itemId)?.status, 'confirmed')
   } finally {
     await client.close()
   }

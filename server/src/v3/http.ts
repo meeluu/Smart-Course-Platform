@@ -48,7 +48,7 @@ export function getRecordedUserId(req: IncomingMessage): string | null {
   return requestUserIds.get(req) ?? null
 }
 
-class BodyTooLargeError extends Error {
+export class BodyTooLargeError extends Error {
   readonly limit: number
   constructor(limit: number) {
     super('body too large')
@@ -58,8 +58,8 @@ class BodyTooLargeError extends Error {
 
 class InvalidJsonError extends Error {}
 
-export async function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
-  const text = await new Promise<string>((resolve, reject) => {
+export function readRequestBody(req: IncomingMessage, maxBytes: number): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
     const chunks: Buffer[] = []
     let size = 0
     let overflow = false
@@ -77,8 +77,12 @@ export async function readJsonBody(req: IncomingMessage, maxBytes: number): Prom
       else resolve(Buffer.concat(chunks).toString('utf8'))
     })
     req.on('error', (error: Error) => reject(error))
+    req.on('aborted', () => reject(new Error('request aborted')))
   })
+}
 
+export async function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
+  const text = await readRequestBody(req, maxBytes)
   if (text.trim() === '') throw new InvalidJsonError()
   try {
     const parsed = JSON.parse(text) as unknown

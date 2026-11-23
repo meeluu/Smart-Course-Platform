@@ -196,7 +196,7 @@ watch(connectionError, (value) => {
       </div>
     </aside>
 
-    <main class="login-main">
+    <main id="main" class="login-main" tabindex="-1">
       <div class="login-form-wrap">
         <div v-if="initFailed" class="notice notice-warn login-notice" role="alert">
           <div class="notice-text">
@@ -224,7 +224,7 @@ watch(connectionError, (value) => {
 .login-aside {
   position: relative; overflow: hidden;
   background: var(--accent-deep);
-  color: #fff;
+  color: var(--on-accent);
   display: flex; align-items: stretch;
 }
 .login-canvas {
@@ -256,7 +256,7 @@ watch(connectionError, (value) => {
   width: 100%;
 }
 .login-brand { display: flex; align-items: center; gap: 10px; }
-.login-brand .brand-mark { background: rgba(255,255,255,.14); color: #fff; }
+.login-brand .brand-mark { background: rgba(255,255,255,.14); color: var(--on-accent); }
 .login-brand b { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; }
 .login-brand small { font-size: 13px; color: rgba(255,255,255,.66); }
 
@@ -306,7 +306,7 @@ watch(connectionError, (value) => {
     padding: 22px 20px 0;
   }
   .login-aside-in { padding: 0; }
-  .login-brand .brand-mark { background: var(--accent); color: #fff; }
+  .login-brand .brand-mark { background: var(--accent); color: var(--on-accent); }
   .login-brand b { color: var(--ink); }
   .login-brand small, .login-brand b { display: none; }
   .login-pitch { margin: 20px 0 0; padding: 0; }

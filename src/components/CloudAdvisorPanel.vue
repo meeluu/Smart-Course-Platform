@@ -115,12 +115,12 @@ async function generate(): Promise<void> {
 
 <style scoped>
 /* 页面级间距由 .page 的 gap 统一负责，组件根节点不写外边距 */
-.advisor-hint { color: #65716c; line-height: 1.7; }
-.advisor-state { margin: 10px 0; padding: 8px 10px; background: #f8faf8; border: 1px solid #e3e7e4; border-radius: 8px; color: #65716c; font-size: 12.5px; line-height: 1.6; }
-.advisor-state-error { background: #fbf3e4; border-color: #e8d3a8; color: #6e4a08; }
+.advisor-hint { color: var(--ink-3); line-height: 1.7; }
+.advisor-state { margin: 10px 0; padding: 8px 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink-3); font-size: 12.5px; line-height: 1.6; }
+.advisor-state-error { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn); }
 .advisor-actions { margin: 12px 0; }
 .advisor-suggestions { display: grid; gap: 10px; margin-top: 12px; }
-.advisor-suggestion { border-top: 1px dashed #ecefec; padding-top: 10px; }
+.advisor-suggestion { border-top: 1px dashed var(--line-soft); padding-top: 10px; }
 .advisor-suggestion h3 { margin: 0 0 6px; font-size: 14px; }
-.advisor-suggestion p { margin: 0 0 5px; color: #65716c; font-size: 12.5px; line-height: 1.65; }
+.advisor-suggestion p { margin: 0 0 5px; color: var(--ink-3); font-size: 12.5px; line-height: 1.65; }
 </style>

@@ -44,15 +44,15 @@ const emit = defineEmits<{ retry: [] }>()
 .ai-status-action { justify-self: start; }
 
 .ai-status.is-loading { background: var(--accent-soft); }
-.ai-status.is-loading .ai-status-tag { background: #fff; color: var(--accent-deep); }
+.ai-status.is-loading .ai-status-tag { background: var(--surface); color: var(--accent-deep); }
 .ai-status.is-loading .ai-status-message { color: var(--accent-deep); }
 
 .ai-status.is-fallback { background: var(--warn-soft); }
-.ai-status.is-fallback .ai-status-tag { background: #fff; color: var(--warn); }
+.ai-status.is-fallback .ai-status-tag { background: var(--surface); color: var(--warn); }
 .ai-status.is-fallback .ai-status-message { color: var(--warn); }
 
 .ai-status.is-error { background: var(--danger-soft); }
-.ai-status.is-error .ai-status-tag { background: #fff; color: var(--danger); }
+.ai-status.is-error .ai-status-tag { background: var(--surface); color: var(--danger); }
 .ai-status.is-error .ai-status-message { color: var(--danger); }
 
 .ai-status.is-local-rule { background: var(--surface-3); }

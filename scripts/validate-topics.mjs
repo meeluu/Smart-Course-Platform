@@ -2,7 +2,7 @@
 /**
  * 题目与论文数据校验（owner：吴佳璐）
  * ----------------------------------------------------------------------------
- * 校验 `src/data/topics.ts` 的 9 套题目模板。
+ * 校验 `tests/fixtures/topicTemplates.ts` 的 9 套课程示例。
  *
  * **本脚本校验的是「示例数据」，不是「产品数据」**（《项目文档 v2.0》决策 1，2026-10-08 起）：
  * 新项目空白创建，`TEMPLATES` 不再被实例化成项目的里程碑与任务，当前的实际消费者只有
@@ -130,10 +130,13 @@ function checkText(scope, label, value, maxLength) {
 async function loadTopics() {
   const url =
     sourceFileArg === undefined || sourceFileArg === ''
-      ? new URL('../src/data/topics.ts', import.meta.url)
+      ? new URL('../tests/fixtures/topicTemplates.ts', import.meta.url)
       : pathToFileURL(resolve(process.cwd(), sourceFileArg))
   try {
-    return await import(url.href)
+    const data = await import(url.href)
+    if (sourceFileArg !== undefined && sourceFileArg !== '') return data
+    const { TOPICS } = await import(new URL('../src/data/topics.ts', import.meta.url).href)
+    return { TOPICS, TEMPLATES: data.TEMPLATES }
   } catch (cause) {
     const message = cause && cause.message ? cause.message : String(cause)
 

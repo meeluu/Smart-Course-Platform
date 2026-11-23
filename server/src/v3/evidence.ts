@@ -18,7 +18,7 @@ import {
   toTaskDto,
   type EvidenceRow,
 } from './domain.js'
-import { V3Error, invalidInput } from './errors.js'
+import { V3Error, invalidInput, V3_CONTRACT_VERSION } from './errors.js'
 import {
   bodyReadError,
   parseLimit,
@@ -121,7 +121,7 @@ export async function handleEvidenceCreate(
     .get(projectId, submissionId) as EvidenceRow | undefined
   if (existing !== undefined) {
     sendV3Json(res, 200, {
-      contractVersion: '3.0',
+      contractVersion: V3_CONTRACT_VERSION,
       requestId: envelope.requestId,
       projectId,
       projectRevision: project.project_revision,
@@ -397,7 +397,7 @@ export async function handleEvidenceList(
       : null
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: { evidence: items.map(toEvidenceDto), nextCursor },

@@ -6,7 +6,7 @@ import {
   type MaterialRow,
   type UnderstandingItemRow,
 } from './domain.js'
-import { V3Error, invalidInput } from './errors.js'
+import { V3Error, invalidInput, V3_CONTRACT_VERSION } from './errors.js'
 import { parseLimit, queryParam, requirePositiveInteger, sendV3Json } from './http.js'
 import type { AuthContext } from './auth.js'
 import type { V3Runtime } from './runtime.js'
@@ -177,7 +177,7 @@ export async function handleMaterialList(
       : null
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: {
@@ -215,7 +215,7 @@ export async function handleMaterialGet(
   )
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: { material: toMaterialDto(loaded) },
@@ -312,7 +312,7 @@ export async function handleMaterialSegments(
       : null
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: {
@@ -390,7 +390,7 @@ export async function handleMaterialUnderstanding(
       : null
 
   sendV3Json(res, 200, {
-    contractVersion: '3.0',
+    contractVersion: V3_CONTRACT_VERSION,
     projectId,
     projectRevision: project.project_revision,
     data: {

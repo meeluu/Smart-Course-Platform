@@ -118,7 +118,6 @@ describe('云端项目 → 工作台只读视图', () => {
     expect(view.doubtRecords).toEqual([])
     expect(view.doubts).toEqual([])
     expect(view.chat).toEqual([])
-    expect(view.weekly).toEqual([0, 0, 0, 0])
     expect(view.banner).toContain('暂无任务')
   })
 })

@@ -95,10 +95,6 @@ function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 
-function asNumberArray(value: unknown, fallback: number[]): number[] {
-  if (!Array.isArray(value)) return [...fallback]
-  return value.map((item) => (typeof item === 'number' && Number.isFinite(item) ? item : 0))
-}
 
 /* -------------------------------------------------------------------- 归一化 */
 
@@ -555,7 +551,6 @@ export function migrateProject(raw: unknown): Project | null {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     ms: asArray(raw.ms) as Project['ms'],
     papers: asArray(raw.papers) as Project['papers'],
-    weekly: asNumberArray(raw.weekly, [0, 0, 0, 0]),
     materials: asArray(raw.materials) as Project['materials'],
     // 旧记录没有 citations：归一化时补空数组，消息本身保留
     chat: asArray(raw.chat)

@@ -550,10 +550,6 @@ describe.skipIf(!RUN)('本地 V3 后端集成（真实 HTTP，仅 loopback）', 
     expect(['model', 'fallback']).toContain(candidatesBody.source)
     expect(Array.isArray(candidatesBody.candidates)).toBe(true)
 
-    // 客户端对未提供的时间线接口给出明确错误码，而不是静默成功
-    const timeline = cloud.loadTimeline()
-    expect(timeline.ok).toBe(false)
-    if (!timeline.ok) expect(timeline.code).toBe('TIMELINE_NOT_AVAILABLE')
   })
 
   it('退出登录：云端状态清空，本地项目不受影响；所有请求都落在 loopback', async () => {

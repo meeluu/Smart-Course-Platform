@@ -56,7 +56,6 @@ export type V3ErrorCode =
   | 'STALE_RESPONSE'
   /** 本地扩展：调用前校验失败，不发请求 */
   | 'INVALID_INPUT'
-  | 'MISSING_CONTRACT'
 
 /** 契约 25.2 中文提示 + 本地扩展；UI 只展示这里的中文，不直接展示 code */
 export const V3_ERROR_MESSAGES: Record<string, string> = {
@@ -129,12 +128,10 @@ export const V3_ERROR_MESSAGES: Record<string, string> = {
   INVALID_RESPONSE: '服务器响应异常，请稍后重试',
   STALE_RESPONSE: '数据已更新，已忽略过期响应',
   INVALID_INPUT: '输入内容不合法，请检查后重试',
-  MISSING_CONTRACT: '接口契约尚未定义，暂无法执行该操作',
   DUPLICATE_REQUEST: '该操作正在处理，请稍候',
   NOT_LOADED: '项目尚未加载完成，请稍后重试',
   TASKS_NOT_AVAILABLE: '任务还没读出来，请刷新后重试',
   MATERIALS_NOT_AVAILABLE: '材料要点还没读完，暂时不能作为 AI 依据',
-  TIMELINE_NOT_AVAILABLE: '这项记录暂时无法读取，请稍后再试',
 }
 
 const RETRYABLE_CODES = new Set<string>([

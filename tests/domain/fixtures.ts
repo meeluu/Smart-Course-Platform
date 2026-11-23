@@ -79,7 +79,6 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     profile: emptyProjectProfile(),
     banner: '',
     papers: [],
-    weekly: [0, 0, 0, 0],
     materials: [],
     materialRecords: [],
     materialSegments: [],

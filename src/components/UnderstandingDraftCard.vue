@@ -436,7 +436,7 @@ function confirmAll(): void {
 <style scoped>
 .dc-loading {
   font-size: 12px;
-  color: #0e3e73;
+  color: var(--accent-deep);
   line-height: 1.6;
 }
 
@@ -450,7 +450,7 @@ function confirmAll(): void {
 .dc-notice {
   margin-top: 6px;
   font-size: 12.5px;
-  color: #8a5a00;
+  color: var(--warn);
   line-height: 1.6;
 }
 
@@ -463,15 +463,15 @@ function confirmAll(): void {
 
 .dc-meta {
   font-size: 12.5px;
-  color: #41504b;
+  color: var(--ink-2);
   margin-bottom: 8px;
 }
 
 .dc-source {
   margin-left: 6px;
-  background: #eef2f7;
-  color: #0e3e73;
-  border: 1px solid #d3dee9;
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  border: 1px solid var(--accent-line);
 }
 
 .dc-empty {
@@ -481,11 +481,11 @@ function confirmAll(): void {
 .dc-hint {
   margin-top: 4px;
   font-size: 12.5px;
-  color: #8b968f;
+  color: var(--ink-4);
 }
 
 .dc-block {
-  border-top: 1px dashed #e3e7e4;
+  border-top: 1px dashed var(--line);
   padding-top: 8px;
   margin-top: 8px;
 }
@@ -493,49 +493,49 @@ function confirmAll(): void {
 .dc-block-h {
   font-size: 12px;
   font-weight: 600;
-  color: #14539a;
+  color: var(--accent);
   margin-bottom: 6px;
 }
 
 .dc-count {
   margin-left: 6px;
   font-weight: 400;
-  color: #8b968f;
+  color: var(--ink-4);
 }
 
 .dc-block-empty {
   font-size: 12.5px;
-  color: #8b968f;
+  color: var(--ink-4);
 }
 
 .dc-item {
-  border: 1px solid #e3e7e4;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
   margin-bottom: 6px;
-  background: #fff;
+  background: var(--surface);
 }
 
 .dc-item.is-confirmed {
-  border-color: #c9dfd2;
-  background: #f4fbf8;
+  border-color: var(--ok-line);
+  background: var(--ok-soft);
 }
 
 .dc-item.is-modified {
-  border-color: #e8d3a8;
-  background: #fdf7ee;
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
 }
 
 .dc-text {
   font-size: 12.5px;
-  color: #2f2f2c;
+  color: var(--ink);
   line-height: 1.6;
 }
 
 .dc-from {
   margin-top: 4px;
   font-size: 12px;
-  color: #8b968f;
+  color: var(--ink-4);
   line-height: 1.6;
 }
 
@@ -549,21 +549,21 @@ function confirmAll(): void {
 
 .dc-status {
   font-size: 12px;
-  color: #8b968f;
+  color: var(--ink-4);
   margin-right: 2px;
 }
 
 .dc-item.is-confirmed .dc-status {
-  color: #1b6b4a;
+  color: var(--ok);
 }
 
 .dc-item.is-modified .dc-status {
-  color: #8a5a00;
+  color: var(--warn);
 }
 
 .dc-edit {
   width: 100%;
-  border: 1px solid #e1e6e2;
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 6px 8px;
   font-size: 12.5px;
@@ -574,7 +574,7 @@ function confirmAll(): void {
 .dc-edit-hint {
   margin-top: 6px;
   font-size: 12px;
-  color: #8b968f;
+  color: var(--ink-4);
 }
 
 .dc-foot {
@@ -587,7 +587,7 @@ function confirmAll(): void {
 
 .dc-foot-hint {
   font-size: 12.5px;
-  color: #8b968f;
+  color: var(--ink-4);
 }
 
 .dc-retry {

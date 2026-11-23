@@ -12,7 +12,7 @@ import type { AdvisorService } from '../advisor/service.js'
 import { buildChatCitations } from '../advisor/chatCitations.js'
 import { LIMITS, parseAdvisorChatRequest } from '../advisor/validation.js'
 import { resolveSession } from '../v3/auth.js'
-import { readSessionToken } from '../v3/http.js'
+import { BodyTooLargeError, readRequestBody, readSessionToken } from '../v3/http.js'
 import { persistChatExchange } from '../v3/chat.js'
 import type { V3Database } from '../v3/db.js'
 import { loadProject } from '../v3/domain.js'
@@ -21,20 +21,11 @@ import { sendJson } from './health.js'
 
 export const ADVISOR_CHAT_PATH = '/api/advisor/chat'
 
-class BodyTooLargeError extends Error {}
-function readBody(req: IncomingMessage, maxBytes: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []; let size = 0; let overflow = false
-    req.on('data', (chunk: Buffer) => { size += chunk.length; if (size > maxBytes) overflow = true; else chunks.push(chunk) })
-    req.on('end', () => overflow ? reject(new BodyTooLargeError()) : resolve(Buffer.concat(chunks).toString('utf8')))
-    req.on('error', reject)
-  })
-}
-
 export interface AdvisorChatRouteOptions {
   service: AdvisorService
   logger?: AdvisorLogger
   maxBodyBytes?: number
+  authorizeProject?: (req: IncomingMessage, projectId: string) => void
   /** 契约 23.2 规则 1/4：项目级实体归属校验；返回错误时不调用模型 */
   validateMilestoneContext?: (projectId: string, context: MilestoneContext) => V3Error | null
   /** 契约 23.3：v3 材料门禁；用服务端权威材料替换客户端自报内容 */
@@ -63,11 +54,22 @@ export function createAdvisorChatHandler(options: AdvisorChatRouteOptions): (req
     const contentType = String(req.headers['content-type'] ?? '')
     if (!/^application\/json\s*(;|$)/i.test(contentType)) { failure(res, 400, null, 'Content-Type 必须是 application/json'); return true }
     let raw: string
-    try { raw = await readBody(req, maxBodyBytes) } catch (error) { failure(res, 400, null, error instanceof BodyTooLargeError ? `请求体超过 ${maxBodyBytes} 字节上限` : '读取请求体失败'); return true }
+    try { raw = await readRequestBody(req, maxBodyBytes) } catch (error) { failure(res, 400, null, error instanceof BodyTooLargeError ? `请求体超过 ${maxBodyBytes} 字节上限` : '读取请求体失败'); return true }
     let body: unknown
     try { body = JSON.parse(raw) } catch { failure(res, 400, null, '请求体不是合法 JSON'); return true }
     const parsed = parseAdvisorChatRequest(body)
     if (!parsed.ok) { logger.warn('聊天请求未通过校验', { requestId: parsed.requestId, issues: parsed.issues }); failure(res, 400, parsed.requestId, `请求内容不合法：${parsed.issues[0] ?? '未知字段问题'}`, parsed.code ?? 'INVALID_INPUT'); return true }
+    if (parsed.value.promptVersion === 'advisor-chat-v3') {
+      try {
+        options.authorizeProject?.(req, parsed.value.projectId)
+      } catch (error) {
+        if (!(error instanceof V3Error)) throw error
+        const code = error.code === 'UNAUTHORIZED' ? 'UNAUTHORIZED' : 'PROJECT_NOT_FOUND'
+        failure(res, error.status, parsed.value.requestId, error.publicMessage, code)
+        return true
+      }
+    }
+
     if (parsed.value.milestoneContext && options.validateMilestoneContext) {
       const validationError = options.validateMilestoneContext(
         parsed.value.projectId,
