@@ -81,7 +81,7 @@ const actionError = ref('')
 const recordErrors = reactive({ evidence: '', progress: '' })
 const recordConflict = ref<'evidence' | 'progress' | null>(null)
 const refreshingRecords = ref(false)
-const savingRecords = computed(() => refreshingRecords.value || isBusy('createEvidence') ||
+const savingRecords = computed(() => refreshingRecords.value || cloud.projectWriting || isBusy('createEvidence') ||
   isBusy('submitProgress') || isBusy('evidenceVisibility'))
 /** 已有项目时也能新建：创建表单由本地开关控制，不依赖“当前没有项目” */
 const showCreate = ref(false)
@@ -942,7 +942,7 @@ defineExpose({ startCreate })
                 <textarea ref="milestoneCriteriaInput" v-model="milestoneForm.doneCriteria" placeholder="完成标准" aria-label="完成标准" maxlength="300"></textarea>
                 <input v-model="milestoneForm.dueAt" type="datetime-local" aria-label="截止时间" />
                 <div class="form-actions">
-                  <button class="btn primary sm" type="submit">{{ editingMilestoneId ? '保存阶段' : '新建阶段' }}</button>
+                  <button class="btn primary sm" type="submit" :disabled="cloud.projectWriting">{{ editingMilestoneId ? '保存阶段' : '新建阶段' }}</button>
                   <button v-if="editingMilestoneId" class="btn sm" type="button" @click="clearMilestoneForm">取消</button>
                 </div>
               </form>
@@ -981,7 +981,7 @@ defineExpose({ startCreate })
                   <select v-model="taskForm.milestoneId" aria-label="任务所属阶段"><option value="">待办任务</option><option v-for="milestone in milestones" :key="milestone.milestoneId" :value="milestone.milestoneId">{{ milestone.name }}</option></select>
                 </div>
                 <div class="form-actions">
-                  <button class="btn primary sm" type="submit" :disabled="isBusy('createTask')">{{ isBusy('createTask') ? '创建中…' : '创建任务' }}</button>
+                  <button class="btn primary sm" type="submit" :disabled="cloud.projectWriting || isBusy('createTask')">{{ isBusy('createTask') ? '创建中…' : '创建任务' }}</button>
                 </div>
               </form>
               <p v-if="!cloud.tasksHydrated" class="field-hint">任务还没读出来，页面不会把空列表当成「没有任务」；可以刷新页面重试。</p>

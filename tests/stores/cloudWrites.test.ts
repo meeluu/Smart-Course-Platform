@@ -408,8 +408,12 @@ describe('任务写动作（契约 22.3）', () => {
     })
     expect(duplicate.ok).toBe(false)
     if (!duplicate.ok) expect(duplicate.code).toBe('DUPLICATE_REQUEST')
+    expect(store.projectWriting).toBe(true)
+    const concurrent = await store.createTask({ title: '写入中的另一条任务', milestoneId: 'ms_1' })
+    expect(concurrent).toMatchObject({ ok: false, code: 'DUPLICATE_REQUEST' })
     const renamed = await firstUpdate
     expect(renamed.ok).toBe(true)
+    expect(store.projectWriting).toBe(false)
     expect(sent.filter((item) => item.url.endsWith('/tasks/tsk_1'))).toHaveLength(1)
     expect(sent[0]?.body['expectedRevision']).toBe(1)
     expect(store.tasks[0]?.title).toBe('改名后的任务')

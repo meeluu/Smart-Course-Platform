@@ -611,12 +611,17 @@ export const useCloudStore = defineStore('cloud', () => {
     return pendingActions.value[name] !== undefined
   }
 
-  function startAction(name: string): (() => void) | null {
-    if (isActionLoading(name)) return null
+  const projectWrite = ref<symbol | null>(null)
+  const projectWriting = computed(() => projectWrite.value !== null)
+
+  function startAction(name: string, changesProject = true): (() => void) | null {
+    if (isActionLoading(name) || (changesProject && projectWriting.value)) return null
     const owner = Symbol(name)
     pendingActions.value[name] = owner
+    if (changesProject) projectWrite.value = owner
     return () => {
       if (pendingActions.value[name] === owner) delete pendingActions.value[name]
+      if (projectWrite.value === owner) projectWrite.value = null
     }
   }
 
@@ -651,6 +656,7 @@ export const useCloudStore = defineStore('cloud', () => {
     loadingProject.value = false
     lastError.value = null
     pendingActions.value = {}
+    projectWrite.value = null
     tasksHydrated.value = false
     clearMaterialsState()
     clearCandidatesState()
@@ -1225,7 +1231,7 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    const finish = startAction('generateCandidates')
+    const finish = startAction('generateCandidates', false)
     if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     candidatesStatus.value = 'loading'
     candidates.value = []
@@ -2183,7 +2189,7 @@ export const useCloudStore = defineStore('cloud', () => {
     const version = material.materialVersion
     const key = materialKey(materialId, version)
     const action = 'writeMaterialUnderstanding:' + key
-    const finish = startAction(action)
+    const finish = startAction(action, change.action !== 'generate')
     if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
       const result = await writeMaterialUnderstanding(projectId, materialId, version, projectRevision.value,
@@ -3455,6 +3461,7 @@ export const useCloudStore = defineStore('cloud', () => {
     lastError,
     tasksHydrated,
     isActionLoading,
+    projectWriting,
 
     /* 材料（契约 22.8） */
     materials,
