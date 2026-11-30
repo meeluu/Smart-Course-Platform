@@ -40,7 +40,8 @@ export const routes: RouteRecordRaw[] = [
 export const router = createRouter({
   history: createWebHashHistory(),
   routes,
-  scrollBehavior() {
+  scrollBehavior(to) {
+    if (to.name === 'plan' && to.query.start === 'stage') return false
     return { top: 0 }
   },
 })
