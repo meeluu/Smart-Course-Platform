@@ -483,6 +483,48 @@ test('证据关联任务和阶段，completeTask 只递增一次项目版本', a
   assert.equal(listBody.data.evidence[0]?.evidenceId, body.data.evidence.evidenceId)
 })
 
+test('工作记录移出可恢复，默认读取隐藏正文，并保护版本与项目归属', async () => {
+  const { projectId, projectRevision } = await createProject(client, alice)
+  const root = `/api/projects/${projectId}/evidence`
+  const original = await client.request(root, {
+    method: 'POST', cookie: alice.cookie,
+    body: envelope(projectId, projectRevision, { didWhat: '核对字段口径' }),
+  })
+  assert.equal(original.status, 200)
+  type Write = { projectRevision: number; replayed: boolean; data: { evidence: { evidenceId: string; revision: number; status: string; didWhat: string } } }
+  const created = await original.json() as Write
+  const { evidenceId, revision } = created.data.evidence
+  const path = `${root}/${evidenceId}`
+  const body = envelope(projectId, created.projectRevision, { expectedRevision: revision })
+  const forbidden = await client.request(path + '/hide', { method: 'POST', body })
+  assert.equal(forbidden.status, 401)
+  const otherOwner = await client.request(path + '/hide', { method: 'POST', body, cookie: bob.cookie })
+  assert.equal(otherOwner.status, 404)
+  const options = { method: 'POST' as const, cookie: alice.cookie, body }
+  const response = await client.request(path + '/hide', options)
+  assert.equal(response.status, 200)
+  const hidden = await response.json() as Write
+  assert.equal(hidden.data.evidence.status, 'redacted')
+  assert.equal(hidden.projectRevision, created.projectRevision + 1)
+  const replay = await client.request(path + '/hide', options)
+  assert.equal((await replay.json() as Write).replayed, true)
+  const normal = await client.request(root, { cookie: alice.cookie })
+  assert.deepEqual((await normal.json() as { data: { evidence: unknown[] } }).data.evidence, [])
+  const included = await client.request(root + '?includeHidden=true', { cookie: alice.cookie })
+  assert.equal((await included.json() as { data: { evidence: Array<{ evidenceId: string }> } }).data.evidence[0]?.evidenceId, evidenceId)
+  const stale = await client.request(path + '/restore', {
+    ...options, body: envelope(projectId, hidden.projectRevision, { expectedRevision: revision }),
+  })
+  assert.equal(stale.status, 409)
+  const restored = await client.request(path + '/restore', {
+    ...options, body: envelope(projectId, hidden.projectRevision, { expectedRevision: hidden.data.evidence.revision }),
+  })
+  assert.equal(restored.status, 200)
+  const item = (await restored.json() as Write).data.evidence
+  assert.equal(item.status, 'active')
+  assert.equal(item.didWhat, '核对字段口径')
+})
+
 test('同键同请求体幂等重放：replayed=true 且不重复写入', async () => {
   const project = await createProject(client, alice)
   const body = envelope(project.projectId, project.projectRevision, {

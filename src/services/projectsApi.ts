@@ -1842,6 +1842,7 @@ export async function listMaterialSegments(
 
 export type MaterialUnderstandingChange =
   | { action: 'generate'; attemptId: string }
+  | { action: 'confirm-all'; items: Array<{ itemId: string; expectedRevision: number }> }
   | { action: 'confirm' | 'undo' | 'remove'; itemId: string; expectedRevision: number }
   | { action: 'edit'; itemId: string; expectedRevision: number; text: string }
 
@@ -1849,6 +1850,7 @@ export interface MaterialUnderstandingWrite {
   item: CloudUnderstandingItem | null
   added: number
   notice: string | null
+  confirmed?: Array<{ itemId: string; revision: number }>
 }
 
 export async function writeMaterialUnderstanding(
@@ -1864,7 +1866,7 @@ export async function writeMaterialUnderstanding(
   })
   const root = '/api/projects/' + encodeURIComponent(projectId) +
     '/materials/' + encodeURIComponent(materialId) + '/understanding'
-  const itemPath = change.action === 'generate' ? '/generate' :
+  const itemPath = change.action === 'generate' || change.action === 'confirm-all' ? '/' + change.action :
     '/items/' + encodeURIComponent(change.itemId) + (change.action === 'edit' ? '' : '/' + change.action)
   return requestV3Envelope(root + itemPath, {
     method: change.action === 'edit' ? 'PATCH' : 'POST',
@@ -1874,7 +1876,8 @@ export async function writeMaterialUnderstanding(
       ...envelope({ ...identity, projectId, projectRevision }),
       materialId,
       materialVersion,
-      ...(change.action === 'generate' ? {} : { itemId: change.itemId, expectedRevision: change.expectedRevision }),
+      ...(change.action === 'confirm-all' ? { items: change.items }
+        : change.action === 'generate' ? {} : { itemId: change.itemId, expectedRevision: change.expectedRevision }),
       ...(change.action === 'edit' ? { text: change.text } : {}),
     },
     parseData: (data) => {
@@ -1885,6 +1888,23 @@ export async function writeMaterialUnderstanding(
         return added === null ? null : { item: null, added, notice: nullableString(record, 'notice') }
       }
       if (record.materialId !== materialId || record.materialVersion !== materialVersion) return null
+      if (change.action === 'confirm-all') {
+        const result = asArray(record.items)
+        if (result === null || result.length !== change.items.length) return null
+        const expected = new Map(change.items.map(({ itemId, expectedRevision }) => [itemId, expectedRevision]))
+        const confirmed: NonNullable<MaterialUnderstandingWrite['confirmed']> = []
+        for (const raw of result) {
+          const item = asRecord(raw)
+          const itemId = asString(item?.itemId)
+          const revision = asNumber(item?.revision)
+          if (itemId === null || revision === null || item?.status !== 'confirmed') return null
+          const before = expected.get(itemId)
+          if (before === undefined || (revision !== before && revision !== before + 1)) return null
+          expected.delete(itemId)
+          confirmed.push({ itemId, revision })
+        }
+        return { item: null, added: 0, notice: '已全部确认，可作为顾问依据。', confirmed }
+      }
       const item = parseCloudUnderstandingItem(record.item)
       if (item === null || item.itemId !== change.itemId) return null
       return { item, added: 0, notice: null }
@@ -2340,9 +2360,31 @@ export async function createEvidence(
   })
 }
 
+export function writeEvidenceVisibility(
+  input: { projectId: string; projectRevision: number; evidenceId: string; expectedRevision: number; action: 'hide' | 'restore' },
+  options: WriteOptions = {},
+): Promise<V3Result<CloudEvidence>> {
+  const identity = writeIdentity('evidence.' + input.action, options, input.projectId, input)
+  return requestV3Envelope(
+    `/api/projects/${encodeURIComponent(input.projectId)}/evidence/${encodeURIComponent(input.evidenceId)}/${input.action}`,
+    {
+      method: 'POST', requestId: identity.requestId, expectedProjectId: input.projectId,
+      expectedMinRevision: input.projectRevision,
+      body: { ...envelope({ ...identity, projectId: input.projectId, projectRevision: input.projectRevision }),
+        expectedRevision: input.expectedRevision },
+      parseData: (data) => {
+        const item = parseEvidence(asRecord(data)?.evidence)
+        return item?.evidenceId === input.evidenceId && item.projectId === input.projectId &&
+          item.status === (input.action === 'hide' ? 'redacted' : 'active') ? item : null
+      },
+      signal: options.signal, timeoutMs: options.timeoutMs, fetchImpl: options.fetchImpl,
+    },
+  )
+}
+
 export async function listEvidence(
   projectId: string,
-  options: ProjectApiOptions & { cursor?: string; limit?: number; taskId?: string; milestoneId?: string } = {},
+  options: ProjectApiOptions & { cursor?: string; limit?: number; taskId?: string; milestoneId?: string; includeHidden?: boolean } = {},
 ): Promise<V3Result<{ evidence: CloudEvidence[]; nextCursor: string | null }>> {
   const requestId = newRequestId()
   return requestV3Envelope(`/api/projects/${encodeURIComponent(projectId)}/evidence`, {
@@ -2354,6 +2396,7 @@ export async function listEvidence(
       limit: options.limit,
       taskId: options.taskId,
       milestoneId: options.milestoneId,
+      includeHidden: options.includeHidden === true ? 'true' : undefined,
     },
     parseData: (data) => {
       const record = asRecord(data)

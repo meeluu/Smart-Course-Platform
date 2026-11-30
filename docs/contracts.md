@@ -753,8 +753,8 @@ Content-Type: application/json
 
 | 层 | 值 | 说明 |
 | --- | --- | --- |
-| 前端适配层 | 默认 30 秒，顾问聊天与材料生成 105 秒 | 材料上传、读取、确认沿用常规时限 |
-| 服务端 provider | 默认 20 秒，顾问聊天 85–95 秒，材料生成 90–95 秒 | 一次生成与其空白重试共享同一个截止时间。超时走服务端规则兜底（`fallbackReason: MODEL_TIMEOUT`） |
+| 前端适配层 | 默认 30 秒，顾问建议、聊天与材料生成 105 秒 | 材料上传、读取、确认沿用常规时限 |
+| 服务端 provider | 建议 65–95 秒，聊天 85–95 秒，材料生成 90–95 秒，阶段候选默认 20 秒 | 一次生成与其空白重试共享同一个截止时间。超时走服务端规则兜底（`fallbackReason: MODEL_TIMEOUT`） |
 | 服务层安全网 | provider 时限加 5 秒 | 仅兜住 provider 未遵守超时的异常情况 |
 | 反向代理 | 应覆盖使用的客户端请求时限 | 代理过早结束时，客户端会收到网络或网关错误 |
 
@@ -2588,6 +2588,8 @@ AI 候选确认规则见 23.7；**服务端不得因“项目为空”自动创�
 
 ### 22.5 证据（Evidence）接口
 
+工作记录支持 `POST /api/projects/{projectId}/evidence/{evidenceId}/hide` 与 `/restore`。两者需要项目和记录版本，支持幂等重放。移出后的正文和历史关联仍可恢复，常规列表和顾问上下文只使用可见记录。项目管理界面使用 `includeHidden=true` 读取可恢复记录。移出与恢复只更新可见性，不改变任务完成状态。
+
 #### POST /api/projects/{projectId}/evidence
 
 请求：
@@ -2801,7 +2803,7 @@ AI 候选确认规则见 23.7；**服务端不得因“项目为空”自动创�
 | `itemId` | string | 条件必填 | 单条动作必填；必须是服务端稳定 `itemId`，不接受本地 `blockId` |
 | `expectedRevision` | number | 条件必填 | 单条动作必填；必须等于条目当前 `revision` |
 | `text` | string | 条件必填 | 仅 `editDraftItem`；1～300 字 |
-| `items` | array | 条件必填 | 仅 `confirmAllDraft`；`[{ itemId, expectedRevision }]`，1～50 条 |
+| `items` | array | 条件必填 | 仅 `confirmAllDraft`；`[{ itemId, expectedRevision }]`，1～500 条 |
 
 规则：
 

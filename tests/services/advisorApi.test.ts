@@ -539,16 +539,16 @@ describe('结果判断辅助', () => {
 })
 
 /* -------------------------------------------------------------- F3 回归测试 */
-/* 契约 7.5：默认单次请求 30 秒；契约 6.1：超时仍只自动重试 1 次 */
+/* 顾问建议单次请求 105 秒，失败仍只自动重试 1 次 */
 
-describe('F3 回归：默认 30 秒超时下的重试行为不变', () => {
+describe('顾问建议超时后只自动重试一次', () => {
   it('默认超时下，超时仍只重试 1 次（共 2 次请求），不扩大重试', async () => {
     vi.useFakeTimers()
     const fetchImpl = vi.fn(hangingFetch)
 
     const pending = fetchRecommendations(makeRequest(), { fetchImpl })
-    // 第一次 30 秒超时 → 退避 1 秒 → 第二次再 30 秒超时
-    await vi.advanceTimersByTimeAsync(70_000)
+    // 第一次 105 秒超时 → 退避 → 第二次 105 秒超时
+    await vi.advanceTimersByTimeAsync(220_000)
 
     const error = expectError(await pending)
 
@@ -562,7 +562,7 @@ describe('F3 回归：默认 30 秒超时下的重试行为不变', () => {
     const fetchImpl = vi.fn(hangingFetch)
 
     const pending = fetchRecommendations(makeRequest(), { fetchImpl })
-    await vi.advanceTimersByTimeAsync(200_000)
+    await vi.advanceTimersByTimeAsync(240_000)
 
     const error = expectError(await pending)
 

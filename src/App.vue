@@ -282,7 +282,6 @@ watch(
         @dismiss="useLocalProjects"
       />
       <!-- 引导只挂在总览：进到其它页说明已经会用，不再重复打扰 -->
-      <OnboardingGuide v-if="!showStartup && route.path === '/'" />
       <section v-if="!showStartup && failedPage" class="card" aria-label="页面读取失败">
         <div class="card-b">
           <p role="alert">页面资源暂时无法读取。已保存的项目内容可以重新打开。</p>
@@ -302,6 +301,7 @@ watch(
         </div>
       </div>
       <RouterView v-else-if="!showStartup" />
+      <OnboardingGuide v-if="!showStartup && !showProjectStatus && !failedPage && route.path === '/'" />
     </main>
   </template>
 

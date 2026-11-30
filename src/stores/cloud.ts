@@ -53,6 +53,7 @@ import {
   updateProject as updateProjectApi,
   updateTask as updateTaskApi,
   writeMaterialUnderstanding,
+  writeEvidenceVisibility,
   type MaterialUnderstandingChange,
   type MaterialUnderstandingWrite,
   type MaterialPageQuery,
@@ -935,7 +936,7 @@ export const useCloudStore = defineStore('cloud', () => {
 
   function readEvidence(projectId: string, options: ProjectApiOptions): Promise<ReadResult<CloudEvidence[]>> {
     return readProjectRecords(async (cursor) => {
-      const page = await listEvidence(projectId, { ...options, cursor })
+      const page = await listEvidence(projectId, { ...options, cursor, includeHidden: true })
       if (!page.ok) return page
       if (page.data.evidence.some((item) => item.projectId !== projectId)) {
         return { ok: false, error: makeV3Error('PROJECT_MISMATCH') }
@@ -2194,6 +2195,18 @@ export const useCloudStore = defineStore('cloud', () => {
       applyRevision(result.projectRevision)
       const item = result.data.item
       const existing = materialUnderstanding.value[key]
+      if (result.data.confirmed && existing !== undefined) {
+        const revisions = new Map(result.data.confirmed.map((entry) => [entry.itemId, entry.revision]))
+        materialUnderstanding.value = {
+          ...materialUnderstanding.value,
+          [key]: existing.map((current) => {
+            const revision = revisions.get(current.itemId)
+            return revision === undefined ? current : { ...current, status: 'confirmed', revision }
+          }),
+        }
+        const refreshed = await loadMaterialUnderstanding(materialId, { version, forceRefresh: true })
+        if (!refreshed.ok) return { ok: true, data: { ...result.data, notice: '已全部确认。可重新读取要点以查看最新确认信息。' } }
+      }
       if (item !== null && existing !== undefined) {
         materialUnderstanding.value = {
           ...materialUnderstanding.value,
@@ -2512,7 +2525,7 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (isActionLoading('createEvidence')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    if (isActionLoading('createEvidence') || isActionLoading('evidenceVisibility')) return failure(makeV3Error('DUPLICATE_REQUEST'))
     const finish = startAction('submitProgress')
     if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
@@ -2696,6 +2709,33 @@ export const useCloudStore = defineStore('cloud', () => {
     }
   }
 
+  async function changeEvidenceVisibility(
+    evidenceId: string, action: 'hide' | 'restore',
+  ): Promise<ActionResult<CloudEvidence>> {
+    const blocked = ensureWritable()
+    const projectId = activeProjectId
+    if (blocked !== null || projectId === null) return failure(blocked ?? makeV3Error('NOT_LOADED'))
+    const item = findEvidence(evidenceId)
+    if (item === null) return failure(makeV3Error('EVIDENCE_NOT_FOUND'))
+    if (isActionLoading('createEvidence') || isActionLoading('submitProgress')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const finish = startAction('evidenceVisibility')
+    if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    const token = epoch
+    try {
+      const result = await writeEvidenceVisibility({
+        projectId, projectRevision: projectRevision.value, evidenceId, expectedRevision: item.revision, action,
+      }, { signal: abortController.signal })
+      if (isStale(token, projectId)) return failure(makeV3Error('STALE_RESPONSE'))
+      if (!result.ok) return failure(mapAbort(result.error))
+      applyEvidence(result.data)
+      applyRevision(result.projectRevision)
+      clearFailure()
+      return { ok: true, data: result.data }
+    } finally {
+      finish()
+    }
+  }
+
   async function createEvidence(
     input: CreateEvidenceActionInput,
   ): Promise<ActionResult<CreateEvidenceActionResult>> {
@@ -2746,7 +2786,7 @@ export const useCloudStore = defineStore('cloud', () => {
 
     const projectId = activeProjectId!
     const token = epoch
-    if (isActionLoading('submitProgress')) return failure(makeV3Error('DUPLICATE_REQUEST'))
+    if (isActionLoading('submitProgress') || isActionLoading('evidenceVisibility')) return failure(makeV3Error('DUPLICATE_REQUEST'))
     const finish = startAction('createEvidence')
     if (finish === null) return failure(makeV3Error('DUPLICATE_REQUEST'))
     try {
@@ -3490,6 +3530,7 @@ export const useCloudStore = defineStore('cloud', () => {
     submitProgress,
     supersedeProgress,
     createEvidence,
+    changeEvidenceVisibility,
     attachEvidenceToTask,
 
     /* AI（契约 23.2 / 23.5 / 6.4） */

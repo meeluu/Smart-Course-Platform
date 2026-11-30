@@ -53,6 +53,7 @@ const SERVICE_TIMEOUT_MARGIN_MS = 5_000
 const MATERIALS_MODEL_TIMEOUT_MS = 90_000
 const MAX_MATERIALS_MODEL_TIMEOUT_MS = 95_000
 const CHAT_MODEL_TIMEOUT_MS = 85_000
+const RECOMMENDATION_MODEL_TIMEOUT_MS = 65_000
 
 export interface AppDependencies {
   /** 覆盖建议服务，测试用它注入 provider（离线、不发真实请求） */
@@ -109,7 +110,11 @@ function describeAdvisorProvider(): string {
 }
 
 /** 依赖装配的唯一位置：换成别的 provider 只改这里 */
-function createAdvisorProvider(logger: AdvisorLogger, materialsTimeoutMs: number, chatTimeoutMs: number): AdvisorProvider {
+function createAdvisorProvider(logger: AdvisorLogger, timeouts: {
+  materialsTimeoutMs: number
+  chatTimeoutMs: number
+  recommendationTimeoutMs: number
+}): AdvisorProvider {
   if (modelConfig.provider === 'mock') {
     return createMockProvider({ mode: readMockProviderMode() })
   }
@@ -117,8 +122,7 @@ function createAdvisorProvider(logger: AdvisorLogger, materialsTimeoutMs: number
   return createOpenAiCompatibleProvider({
     // endpoint 为 null（配置缺失）时，provider 会以 MODEL_NOT_CONFIGURED 失败，由规则兜底接手
     endpoint: modelConfig.endpoint,
-    materialsTimeoutMs,
-    chatTimeoutMs,
+    ...timeouts,
     missingEnvNames: modelConfig.missing,
     logger,
   })
@@ -164,7 +168,7 @@ function createMilestoneContextValidator(
     }
 
     const evidenceStatement = db.prepare(
-      'SELECT milestone_id FROM evidence WHERE evidence_id = ? AND project_id = ?',
+      "SELECT milestone_id FROM evidence WHERE evidence_id = ? AND project_id = ? AND status = 'active'",
     )
     for (const evidence of context.milestoneEvidence) {
       const row = evidenceStatement.get(evidence.evidenceId, projectId) as
@@ -199,14 +203,16 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
   const materialsTimeoutMs = Math.min(MAX_MATERIALS_MODEL_TIMEOUT_MS,
     Math.max(modelConfig.timeoutMs, MATERIALS_MODEL_TIMEOUT_MS))
   const chatTimeoutMs = Math.max(CHAT_MODEL_TIMEOUT_MS, Math.min(modelConfig.timeoutMs, MAX_MATERIALS_MODEL_TIMEOUT_MS))
-  const provider = createAdvisorProvider(logger, materialsTimeoutMs, chatTimeoutMs)
+  const recommendationTimeoutMs = Math.min(MAX_MATERIALS_MODEL_TIMEOUT_MS,
+    Math.max(modelConfig.timeoutMs, RECOMMENDATION_MODEL_TIMEOUT_MS))
+  const provider = createAdvisorProvider(logger, { materialsTimeoutMs, chatTimeoutMs, recommendationTimeoutMs })
 
   const advisorService =
     deps.advisorService ??
     createAdvisorService({
       provider,
       fallback: createRuleFallback(),
-      timeoutMs: modelConfig.timeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
+      timeoutMs: recommendationTimeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
       chatTimeoutMs: chatTimeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
       logger,
     })

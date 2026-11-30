@@ -220,7 +220,7 @@ describe('CloudProjectWorkbench', () => {
     expect(wrapper.text()).not.toContain('当前阶段没有待办提示')
     expect(wrapper.text()).not.toContain('新建云端项目')
     await primary.trigger('click')
-    expect(mocked.push).toHaveBeenCalledWith('/plan')
+    expect(mocked.push).toHaveBeenCalledWith({ path: '/plan', query: { start: 'stage' } })
     wrapper.unmount()
   })
 

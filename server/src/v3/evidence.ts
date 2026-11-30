@@ -282,6 +282,7 @@ export async function handleEvidenceLinks(
   assertProjectWritable(project)
   assertProjectRevision(project, envelope.projectRevision)
   const evidence = getEvidence(db, projectId, evidenceId)
+  if (evidence.status !== 'active') throw new V3Error('EVIDENCE_IMMUTABLE')
   if (evidence.revision !== expected) {
     throw new V3Error('STALE_REVISION', {
       projectId,
@@ -351,6 +352,7 @@ export async function handleEvidenceList(
   if (milestoneId !== null) getMilestone(db, projectId, milestoneId)
 
   const conditions: string[] = ['e.project_id = ?']
+  if (queryParam(url, 'includeHidden') !== 'true') conditions.push("e.status = 'active'")
   const params: Array<string | number> = [projectId]
   if (taskId !== null) {
     conditions.push('e.task_id = ?')
@@ -402,6 +404,50 @@ export async function handleEvidenceList(
     projectRevision: project.project_revision,
     data: { evidence: items.map(toEvidenceDto), nextCursor },
   })
+}
+
+export async function handleEvidenceVisibility(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runtime: V3Runtime,
+  auth: AuthContext,
+  projectId: string,
+  evidenceId: string,
+  action: 'hide' | 'restore',
+): Promise<void> {
+  const body = await readBody(req)
+  const envelope = requireWriteEnvelope(body, projectId)
+  const expected = requireExpectedRevision(envelope)
+  const db = runtime.getDb()
+  const userId = auth.user.user_id
+  const now = runtime.now().toISOString()
+  const fingerprint = requestFingerprint({ method: 'POST', operation: 'evidence.' + action, resource: projectId + '/' + evidenceId, body })
+  const response = transaction(db, () => {
+    const replay = lookupIdempotent(db, userId, envelope.idempotencyKey, fingerprint, now)
+    if (replay !== null) return replay
+    const project = loadProject(db, userId, projectId)
+    assertProjectWritable(project)
+    assertProjectRevision(project, envelope.projectRevision)
+    const evidence = getEvidence(db, projectId, evidenceId)
+    if (evidence.revision !== expected) {
+      throw new V3Error('STALE_REVISION', {
+        projectId, currentProjectRevision: project.project_revision, currentEntityRevision: evidence.revision,
+      })
+    }
+    const status = action === 'hide' ? 'redacted' : 'active'
+    let projectRevision = project.project_revision
+    if (status !== evidence.status) {
+      db.prepare('UPDATE evidence SET status = ?, redacted_at = ?, updated_at = ?, revision = revision + 1 WHERE project_id = ? AND evidence_id = ?')
+        .run(status, action === 'hide' ? now : null, now, projectId, evidenceId)
+      projectRevision = bumpProjectRevision(db, projectId, now)
+    }
+    const payload = successBody(envelope.requestId, projectId, {
+      projectRevision, replayed: false, data: { evidence: toEvidenceDto(getEvidence(db, projectId, evidenceId)) },
+    })
+    saveIdempotent(db, userId, envelope.idempotencyKey, fingerprint, 200, payload, now)
+    return { statusCode: 200, body: payload }
+  })
+  sendV3Json(res, response.statusCode, response.body)
 }
 
 interface EvidenceCursor {

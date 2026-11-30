@@ -53,6 +53,8 @@ const currentEvidence = computed(() =>
     ),
   ),
 )
+const hiddenEvidence = computed(() => cloud.evidence.filter((item) => item.status === 'redacted'))
+const recordToHide = ref<string | null>(null)
 const currentProgress = computed(() =>
   cloud.progress
     .filter((item) => item.status === 'active' && (showAllRecords.value || matchesCurrentStage(item.milestoneId)))
@@ -79,7 +81,8 @@ const actionError = ref('')
 const recordErrors = reactive({ evidence: '', progress: '' })
 const recordConflict = ref<'evidence' | 'progress' | null>(null)
 const refreshingRecords = ref(false)
-const savingRecords = computed(() => refreshingRecords.value || isBusy('createEvidence') || isBusy('submitProgress'))
+const savingRecords = computed(() => refreshingRecords.value || isBusy('createEvidence') ||
+  isBusy('submitProgress') || isBusy('evidenceVisibility'))
 /** 已有项目时也能新建：创建表单由本地开关控制，不依赖“当前没有项目” */
 const showCreate = ref(false)
 
@@ -92,6 +95,7 @@ const props = defineProps<{
   section?: CloudSection
   /** 总览「去确认」带过来的材料 ID：资料页直接打开这一份 */
   focusMaterial?: string
+  focusStage?: boolean
 }>()
 const section = computed<CloudSection>(() => props.section ?? 'all')
 function show(target: CloudSection): boolean {
@@ -103,6 +107,7 @@ const milestoneCriteriaInput = ref<HTMLTextAreaElement | null>(null)
 const taskTitleInput = ref<HTMLInputElement | null>(null)
 const progressSummaryInput = ref<HTMLTextAreaElement | null>(null)
 const evidenceDidWhatInput = ref<HTMLTextAreaElement | null>(null)
+const completingTaskId = ref<string | null>(null)
 
 
 async function focusField(target: 'milestone-name' | 'milestone-criteria' | 'task-title' | 'progress' | 'evidence'): Promise<void> {
@@ -116,6 +121,10 @@ async function focusField(target: 'milestone-name' | 'milestone-criteria' | 'tas
   if (typeof element?.scrollIntoView === 'function') element.scrollIntoView({ block: 'center' })
   element?.focus({ preventScroll: true })
 }
+
+watch(() => props.focusStage, (focus) => {
+  if (focus) void focusField('milestone-name')
+}, { immediate: true, flush: 'post' })
 
 const projectForm = reactive({
   name: '',
@@ -131,7 +140,7 @@ const milestoneForm = reactive({ name: '', goal: '', doneCriteria: '', dueAt: ''
 const editingMilestoneId = ref<string | null>(null)
 const taskForm = reactive({ title: '', doneCriteria: '', milestoneId: '' })
 const progressForm = reactive({ summary: '', taskId: '' })
-const evidenceForm = reactive({ didWhat: '', foundWhat: '', stillUnsure: '', taskId: '', completeTask: false })
+const evidenceForm = reactive({ didWhat: '', foundWhat: '', stillUnsure: '', taskId: '' })
 
 interface WorkbenchDraft {
   selectedMilestoneId: string | null
@@ -176,7 +185,7 @@ function restoreDraft(projectId: string): void {
     Object.assign(projectForm, { name: '', short: '', goal: '', expectedOutcome: '', members: '', researchPeriod: '', scope: '', outOfScope: '' })
     Object.assign(taskForm, { title: '', doneCriteria: '', milestoneId: '' })
     Object.assign(progressForm, { summary: '', taskId: '' })
-    Object.assign(evidenceForm, { didWhat: '', foundWhat: '', stillUnsure: '', taskId: '', completeTask: false })
+    Object.assign(evidenceForm, { didWhat: '', foundWhat: '', stillUnsure: '', taskId: '' })
     return
   }
 
@@ -196,6 +205,8 @@ watch(
     recordErrors.evidence = ''
     recordErrors.progress = ''
     recordConflict.value = null
+    recordToHide.value = null
+    completingTaskId.value = null
     if (previousProjectId !== null && previousProjectId !== undefined) saveDraft(previousProjectId)
     if (projectId !== null) restoreDraft(projectId)
   },
@@ -453,7 +464,6 @@ function selectMilestone(event: Event): void {
   selectedMilestoneId.value = value === '' ? null : value
   if (!currentTasks.value.some((task) => task.taskId === evidenceForm.taskId)) {
     evidenceForm.taskId = ''
-    evidenceForm.completeTask = false
   }
   if (!currentTasks.value.some((task) => task.taskId === progressForm.taskId)) {
     progressForm.taskId = ''
@@ -565,7 +575,7 @@ async function taskAction(task: CloudTask, action: 'start' | 'complete' | 'reope
     : action === 'complete'
       ? await cloud.completeTask({ taskId: task.taskId, expectedRevision: task.revision })
       : await cloud.reopenTask({ taskId: task.taskId, expectedRevision: task.revision })
-  setError(result)
+  if (!setError(result) && action === 'complete') completingTaskId.value = null
 }
 
 async function submitProgress(): Promise<void> {
@@ -669,15 +679,19 @@ async function submitEvidence(): Promise<void> {
     didWhat: evidenceForm.didWhat,
     foundWhat: evidenceForm.foundWhat,
     stillUnsure: evidenceForm.stillUnsure,
-    completeTask: evidenceForm.completeTask,
-    ...(evidenceForm.completeTask && task !== null ? { expectedTaskRevision: task.revision } : {}),
   })
   if (recordSaveSucceeded('evidence', result)) {
     evidenceForm.didWhat = ''
     evidenceForm.foundWhat = ''
     evidenceForm.stillUnsure = ''
-    evidenceForm.completeTask = false
   }
+}
+
+async function changeEvidenceVisibility(id: string, action: 'hide' | 'restore'): Promise<void> {
+  if (savingRecords.value) return
+  recordErrors.evidence = ''
+  const result = await cloud.changeEvidenceVisibility(id, action)
+  if (recordSaveSucceeded('evidence', result)) recordToHide.value = null
 }
 
 function statusText(status: CloudMilestone['status'] | CloudTask['status']): string {
@@ -769,25 +783,31 @@ defineExpose({ startCreate })
         <button v-if="project" class="btn sm" type="button" @click="showCreate = false">返回当前项目</button>
       </div>
       <form class="card-b cloud-form" @submit.prevent="createProject">
+        <p class="hint">先输入项目名称和一句目标，建好后就可以开始安排阶段。</p>
         <label for="cloud-project-name">项目名称</label>
-        <input id="cloud-project-name" v-model="projectForm.name" required maxlength="120" />
-        <label for="cloud-project-short">短名 <small>（可选）</small></label>
-        <input id="cloud-project-short" v-model="projectForm.short" maxlength="20" />
+        <input id="cloud-project-name" v-model="projectForm.name" placeholder="例如：校园共享单车需求预测" required maxlength="120" />
         <label for="cloud-project-goal">项目目标</label>
-        <textarea id="cloud-project-goal" v-model="projectForm.goal" maxlength="300"></textarea>
-        <label for="cloud-project-outcome">预期产出</label>
-        <textarea id="cloud-project-outcome" v-model="projectForm.expectedOutcome" maxlength="300"></textarea>
-        <label for="cloud-project-members">成员姓名</label>
-        <input id="cloud-project-members" v-model="projectForm.members" placeholder="张三、李四" />
-        <label for="cloud-project-period">研究周期</label>
-        <input id="cloud-project-period" v-model="projectForm.researchPeriod" maxlength="100" />
-        <label for="cloud-project-scope">项目范围</label>
-        <textarea id="cloud-project-scope" v-model="projectForm.scope" maxlength="300"></textarea>
-        <label for="cloud-project-out">暂不处理</label>
-        <textarea id="cloud-project-out" v-model="projectForm.outOfScope" maxlength="300"></textarea>
+        <textarea id="cloud-project-goal" v-model="projectForm.goal" placeholder="例如：比较两种工作日早高峰调度策略" maxlength="300"></textarea>
+        <details class="optional-fields">
+          <summary>补充成员、时间与范围（可选）</summary>
+          <div class="cloud-form">
+            <label for="cloud-project-short">短名</label>
+            <input id="cloud-project-short" v-model="projectForm.short" maxlength="20" />
+            <label for="cloud-project-outcome">预期产出</label>
+            <textarea id="cloud-project-outcome" v-model="projectForm.expectedOutcome" maxlength="300"></textarea>
+            <label for="cloud-project-members">成员姓名</label>
+            <input id="cloud-project-members" v-model="projectForm.members" placeholder="张三、李四" />
+            <label for="cloud-project-period">研究周期</label>
+            <input id="cloud-project-period" v-model="projectForm.researchPeriod" maxlength="100" />
+            <label for="cloud-project-scope">项目范围</label>
+            <textarea id="cloud-project-scope" v-model="projectForm.scope" maxlength="300"></textarea>
+            <label for="cloud-project-out">暂不处理</label>
+            <textarea id="cloud-project-out" v-model="projectForm.outOfScope" maxlength="300"></textarea>
+          </div>
+        </details>
         <p v-if="actionError" class="field-error" role="alert">{{ actionError }}</p>
         <div class="form-actions">
-          <button class="btn primary" type="submit">创建云端项目</button>
+          <button class="btn primary" type="submit" :disabled="isBusy('createProject')">{{ isBusy('createProject') ? '创建中…' : '创建云端项目' }}</button>
         </div>
       </form>
     </section>
@@ -805,7 +825,7 @@ defineExpose({ startCreate })
                 <h3>先建第一个阶段</h3>
                 <p>给阶段起个名字，写清做到什么程度就能收尾。需要拆解思路时，可以在计划页生成候选。</p>
               </div>
-              <button class="btn primary" type="button" @click="router.push('/plan')">去建阶段</button>
+              <button class="btn primary" type="button" @click="router.push({ path: '/plan', query: { start: 'stage' } })">去建阶段</button>
             </div>
             <template v-else-if="primaryStep">
               <div class="next-step-main">
@@ -956,7 +976,7 @@ defineExpose({ startCreate })
             <div class="card-b">
               <form class="compact-form" @submit.prevent="createTask">
                 <input ref="taskTitleInput" v-model="taskForm.title" placeholder="任务标题" aria-label="任务标题" maxlength="200" required />
-                <input v-model="taskForm.doneCriteria" placeholder="完成标准（可选）" aria-label="任务完成标准" maxlength="300" />
+                <input v-model="taskForm.doneCriteria" placeholder="完成标准（例如：提交一张字段核对表）" aria-label="任务完成标准" maxlength="300" />
                 <div class="select-wrap">
                   <select v-model="taskForm.milestoneId" aria-label="任务所属阶段"><option value="">待办任务</option><option v-for="milestone in milestones" :key="milestone.milestoneId" :value="milestone.milestoneId">{{ milestone.name }}</option></select>
                 </div>
@@ -975,8 +995,13 @@ defineExpose({ startCreate })
                 </div>
                 <div class="row-actions">
                   <button v-if="task.status === 'todo'" class="btn" type="button" :disabled="isBusy('task.start')" @click="taskAction(task, 'start')">开始</button>
-                  <button v-if="task.status !== 'done'" class="btn" type="button" :disabled="isBusy('task.complete')" @click="taskAction(task, 'complete')">完成</button>
+                  <button v-if="task.status !== 'done'" class="btn" type="button" :disabled="isBusy('task.complete') || completingTaskId === task.taskId" @click="completingTaskId = task.taskId">完成</button>
                   <button v-else class="btn" type="button" :disabled="isBusy('task.reopen')" @click="taskAction(task, 'reopen')">重开</button>
+                </div>
+                <div v-if="completingTaskId === task.taskId" class="task-completion">
+                  <p class="hint">{{ task.doneCriteria ? `请核对完成标准：${task.doneCriteria}` : '这条任务没有填写完成标准。请先核对实际产出。' }}</p>
+                  <button class="btn primary" type="button" :disabled="isBusy('task.complete')" @click="taskAction(task, 'complete')">确认标记完成</button>
+                  <button class="btn" type="button" @click="completingTaskId = null">取消</button>
                 </div>
               </div>
               <p v-if="cloud.tasksHydrated && !currentTasks.length" class="empty">当前阶段还没有任务。在上面「任务标题」里写一件几次工作能做完的事。</p>
@@ -1018,14 +1043,14 @@ defineExpose({ startCreate })
           <div class="card-b">
             <form class="compact-form record-form" @submit.prevent="submitEvidence">
               <div class="select-wrap">
-                <select v-model="evidenceForm.taskId" aria-label="工作记录关联任务" @change="evidenceForm.completeTask = false"><option value="">{{ currentMilestone ? '关联所选阶段' : '仅关联项目' }}</option><option v-for="task in currentTasks" :key="task.taskId" :value="task.taskId">{{ task.title }}</option></select>
+                <select v-model="evidenceForm.taskId" aria-label="工作记录关联任务"><option value="">{{ currentMilestone ? '关联所选阶段' : '仅关联项目' }}</option><option v-for="task in currentTasks" :key="task.taskId" :value="task.taskId">{{ task.title }}</option></select>
               </div>
               <textarea ref="evidenceDidWhatInput" v-model="evidenceForm.didWhat" placeholder="做了什么" aria-label="工作记录：做了什么" maxlength="300" required></textarea>
               <div class="form-pair">
                 <textarea v-model="evidenceForm.foundWhat" placeholder="发现了什么（可选）" aria-label="工作记录：发现了什么" maxlength="500"></textarea>
                 <textarea v-model="evidenceForm.stillUnsure" placeholder="仍不确定什么（可选）" aria-label="工作记录：仍不确定什么" maxlength="500"></textarea>
               </div>
-              <label class="checkbox-line"><input v-model="evidenceForm.completeTask" type="checkbox" :disabled="!evidenceForm.taskId" /> 提交后确认完成所选任务</label>
+              <p v-if="evidenceForm.taskId" class="hint">保存记录后，回到「计划」核对完成标准，再标记任务完成。</p>
               <div class="form-actions">
                 <button class="btn primary" type="submit" :disabled="savingRecords">{{ isBusy('createEvidence') ? '保存中…' : '保存记录' }}</button>
                 <button v-if="recordConflict === 'evidence'" class="btn" type="button" :disabled="savingRecords" @click="refreshRecords">读取最新记录</button>
@@ -1039,8 +1064,21 @@ defineExpose({ startCreate })
               <small class="mono-num">{{ timeText(item.createdAt) }}</small>
               <p>{{ item.didWhat }}</p>
               <small v-if="item.foundWhat">发现：{{ item.foundWhat }}</small>
+              <div v-if="recordToHide === item.evidenceId" class="form-actions">
+                <p class="hint">移出后顾问不会使用这条记录，可以在下方恢复。</p>
+                <button class="btn danger" type="button" :disabled="savingRecords" @click="changeEvidenceVisibility(item.evidenceId, 'hide')">确认移出</button>
+                <button class="btn" type="button" @click="recordToHide = null">取消</button>
+              </div>
+              <button v-else class="btn sm" type="button" :disabled="savingRecords" @click="recordToHide = item.evidenceId">移出工作记录</button>
             </div>
             <p v-if="!currentEvidence.length" class="empty">当前阶段还没有工作记录。做完一步就回来记一条，下次的 AI 建议会用到。</p>
+            <details v-if="hiddenEvidence.length" class="optional-fields">
+              <summary>已移出的工作记录（{{ hiddenEvidence.length }}）</summary>
+              <div v-for="item in hiddenEvidence" :key="item.evidenceId" class="activity-row">
+                <p>{{ item.didWhat }}</p>
+                <button class="btn sm" type="button" :disabled="savingRecords" @click="changeEvidenceVisibility(item.evidenceId, 'restore')">恢复记录</button>
+              </div>
+            </details>
           </div>
         </section>
 
@@ -1171,6 +1209,14 @@ defineExpose({ startCreate })
 .cloud-workbench { display: block; }
 .cloud-create { max-width: 640px; }
 .cloud-form, .compact-form { display: grid; gap: 8px; }
+.optional-fields { padding: var(--s3) 0; border-top: 1px solid var(--line-soft); }
+.optional-fields summary { color: var(--accent-deep); cursor: pointer; font-weight: 600; }
+.optional-fields[open] summary { margin-bottom: var(--s3); }
+.next-step { background: var(--accent-soft); }
+.next-step .card-h { border-bottom-color: var(--accent-line); }
+.task-completion { flex: 1 0 100%; display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; padding: var(--s3) 0; }
+.task-row:has(.task-completion) { flex-wrap: wrap; }
+.task-completion p { flex-basis: 100%; }
 .form-title { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
 
 .overview-section-title { font-size: var(--fs-card); }

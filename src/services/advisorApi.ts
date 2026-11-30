@@ -464,7 +464,7 @@ function staleResponseError(success: AdvisorRecommendationsSuccess): AdvisorApiE
 /* -------------------------------------------------------------- 主流程 */
 
 export interface FetchRecommendationsOptions {
-  /** 覆盖默认超时（默认 20 秒，见 http.ts） */
+  /** 覆盖建议请求的默认超时 */
   timeoutMs?: number
   /** 切换项目 / 重新判断时取消上一次请求 */
   signal?: AbortSignal
@@ -506,7 +506,7 @@ async function requestOnce(
     method: 'POST',
     credentials: 'include',
     body: request,
-    timeoutMs: options.timeoutMs,
+    timeoutMs: options.timeoutMs ?? 105_000,
     signal: options.signal,
     fetchImpl: options.fetchImpl,
   })

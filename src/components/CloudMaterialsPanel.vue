@@ -39,6 +39,8 @@ const draftError = ref('')
 const draftBusy = ref(false)
 const editingItemId = ref<string | null>(null)
 const editedText = ref('')
+const kindFilter = ref<CloudUnderstandingItem['kind'] | 'all'>('all')
+const reviewAll = ref(false)
 
 const materials = computed(() => cloud.materials)
 const loading = computed(() => cloud.materialsStatus === 'loading' && !cloud.materialsHydrated)
@@ -70,6 +72,17 @@ const understanding = computed<CloudUnderstandingItem[] | null>(() => {
   if (material === null) return null
   return cloud.cachedUnderstanding(material.materialId, material.materialVersion)
 })
+const activeItems = computed(() => (understanding.value ?? []).filter((item) => item.status !== 'archived'))
+const visibleItems = computed(() => (understanding.value ?? []).filter((item) =>
+  kindFilter.value === 'all' || item.kind === kindFilter.value,
+))
+const pendingCount = computed(() => activeItems.value.filter((item) => item.status !== 'confirmed').length)
+
+watch([selectedId, selectedVersion], () => {
+  kindFilter.value = 'all'
+  reviewAll.value = false
+  editingItemId.value = null
+})
 
 const detailLoading = computed(() => {
   const material = selected.value
@@ -97,6 +110,7 @@ async function writeUnderstanding(change: MaterialUnderstandingChange): Promise<
         : result.message
       return
     }
+    reviewAll.value = false
     if (change.action === 'edit') editingItemId.value = null
     draftNotice.value = result.data.notice ?? (
       change.action === 'generate' ? '已加入 ' + result.data.added + ' 条待确认要点。' :
@@ -342,6 +356,9 @@ onMounted(() => {
       <p v-if="uploadError" class="cloud-error">{{ uploadError }}</p>
       <p v-else-if="uploadNotice" class="notice">{{ uploadNotice }}</p>
 
+      <p v-if="!isEmpty && materials.length" class="hint material-archive-hint">
+        移出的材料会隐藏，也会停止作为顾问依据。打开「显示已归档」可以恢复。
+      </p>
       <p v-if="loading" class="hint">正在读取材料…</p>
 
       <div v-else-if="failed" class="cloud-error error-block">
@@ -350,8 +367,7 @@ onMounted(() => {
       </div>
 
       <p v-else-if="isEmpty" class="hint">
-        这个项目还没有材料。上传 MD 或 TXT 后，可以从切好的片段生成材料要点。只有你确认的内容才会作为
-        AI 依据。
+        还没有材料。上传一份 MD 或 TXT 文件，即可提取项目目标、方法和待确认问题。
       </p>
 
       <ul v-else class="material-list">
@@ -384,7 +400,7 @@ onMounted(() => {
               :disabled="isBusy(`archive:${material.materialId}`)"
               @click="runMaterialAction('archive', material)"
             >
-              {{ isBusy(`archive:${material.materialId}`) ? '归档中…' : '归档' }}
+              {{ isBusy(`archive:${material.materialId}`) ? '移出中…' : '移出资料' }}
             </button>
             <button
               v-if="material.archivedAt !== null"
@@ -453,14 +469,34 @@ onMounted(() => {
                   {{ draftBusy ? '处理中…' : '生成材料要点' }}
                 </button>
               </div>
+              <div v-if="activeItems.length" class="understanding-toolbar">
+                <label><span>要点类型</span>
+                  <select v-model="kindFilter">
+                    <option value="all">全部类型</option>
+                    <option v-for="(label, kind) in UNDERSTANDING_BLOCK_LABEL" :key="kind" :value="kind">{{ label }}</option>
+                  </select>
+                </label>
+                <span class="hint">{{ pendingCount }} 条待确认</span>
+                <button v-if="canWriteDraft && pendingCount > 0 && activeItems.length <= 500 && !reviewAll"
+                  type="button" class="btn" :disabled="draftBusy || editingItemId !== null" @click="reviewAll = true">全部确认</button>
+              </div>
+              <div v-if="reviewAll" class="notice">
+                <p>确认这份材料的全部 {{ pendingCount }} 条待确认要点。请先核对摘录，待确认问题仍需要你判断。</p>
+                <div class="row-actions">
+                  <button class="btn primary" type="button" :disabled="draftBusy || pendingCount === 0"
+                    @click="writeUnderstanding({ action: 'confirm-all', items: activeItems.map(({ itemId, revision }) => ({ itemId, expectedRevision: revision })) })">确认全部 {{ pendingCount }} 条</button>
+                  <button class="btn" type="button" :disabled="draftBusy" @click="reviewAll = false">取消</button>
+                </div>
+              </div>
               <p v-if="draftError" class="field-error" role="alert">{{ draftError }}</p>
               <p v-if="draftNotice" class="hint" role="status">{{ draftNotice }}</p>
               <p v-if="understanding !== null && understanding.length === 0" class="hint">
                 这份材料还没有要点。
               </p>
               <p v-else-if="understanding === null" class="hint">还没有读取材料要点。</p>
+              <p v-else-if="!visibleItems.length" class="hint">这个类型暂时没有要点。</p>
               <ul v-else class="understanding-list">
-                <li v-for="item in understanding" :key="item.itemId">
+                <li v-for="item in visibleItems" :key="item.itemId">
                   <div class="understanding-head">
                     <span class="kind">{{ UNDERSTANDING_BLOCK_LABEL[item.kind] ?? item.kind }}</span>
                     <span class="badge" :class="item.status">{{ understandingStatusText(item.status) }}</span>
@@ -501,6 +537,10 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.material-archive-hint { margin-bottom: var(--s3); }
+.understanding-toolbar, .understanding-toolbar label { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
+.understanding-toolbar { margin: var(--s2) 0 var(--s3); }
+.understanding-toolbar select { width: auto; }
 .understanding-sources { list-style: none; margin-top: var(--s2); }
 .understanding-list .understanding-sources li { padding: var(--s1) 0; border: 0; color: var(--ink-3); }
 .understanding-sources q { display: block; overflow-wrap: anywhere; font-size: var(--fs-hint); }

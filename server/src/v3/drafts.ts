@@ -129,7 +129,7 @@ async function prepare(
   assertProjectWritable(project)
   assertProjectRevision(project, projectRevision)
   const material = loadCurrentMaterial(db, projectId, materialId)
-  if (material.material_version !== materialVersion) {
+  if (material.material_version !== materialVersion || isMaterialArchived(material)) {
     throw new V3Error('MATERIAL_VERSION_OUTDATED')
   }
 
@@ -322,8 +322,8 @@ interface ConfirmAllEntry {
 
 function readConfirmItems(body: Record<string, unknown>): ConfirmAllEntry[] {
   if (!Array.isArray(body.items)) throw invalidInput('items 必须是数组')
-  if (body.items.length < 1 || body.items.length > 50) {
-    throw invalidInput('items 需要 1～50 条')
+  if (body.items.length < 1 || body.items.length > 500) {
+    throw invalidInput('items 需要 1～500 条')
   }
   const entries = body.items.map((entry) => {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {

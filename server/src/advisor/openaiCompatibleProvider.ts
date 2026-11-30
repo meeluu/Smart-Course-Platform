@@ -21,6 +21,7 @@ export interface OpenAiCompatibleProviderOptions {
   fetchImpl?: FetchLike
   materialsTimeoutMs?: number
   chatTimeoutMs?: number
+  recommendationTimeoutMs?: number
   logger?: AdvisorLogger
   name?: string
 }
@@ -129,7 +130,7 @@ export function createOpenAiCompatibleProvider(options: OpenAiCompatibleProvider
   return {
     name,
     async generate(request) {
-      const parsed = parseModelJson(await complete(buildMessages(request), isDeepSeek, 8_192))
+      const parsed = parseModelJson(await complete(buildMessages(request), isDeepSeek, 8_192, options.recommendationTimeoutMs))
       return { suggestions: isPlainObject(parsed) ? parsed.suggestions : Array.isArray(parsed) ? parsed : undefined }
     },
     async generateChat(request) {

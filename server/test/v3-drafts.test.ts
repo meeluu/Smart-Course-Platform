@@ -257,6 +257,30 @@ test('editDraftItem：已确认条目修改后回到 modified 并清空确认信
   assert.equal(sameBody.projectRevision, body.projectRevision)
 })
 
+test('归档材料拒绝逐条和批量确认，即使请求携带当前项目版本', async () => {
+  const project = await createProject(client, user)
+  const materialId = 'mat_archived_draft'
+  const itemId = 'cnd_archived_material'
+  seedMaterial(project.projectId, materialId, [
+    { itemId, text: '要点', originalText: '要点', status: 'pending', revision: 1 },
+  ])
+  client.runtime.getDb().prepare("UPDATE materials SET status = 'archived', archived_at = ? WHERE material_id = ?")
+    .run(new Date().toISOString(), materialId)
+  const root = `/api/projects/${project.projectId}/materials/${materialId}/understanding`
+  for (const [path, data] of [
+    [`/items/${itemId}/confirm`, { itemId, expectedRevision: 1 }],
+    ['/confirm-all', { items: [{ itemId, expectedRevision: 1 }] }],
+  ] as const) {
+    const response = await client.request(root + path, {
+      method: 'POST', cookie: user.cookie, body: draftBody(project.projectId, project.projectRevision, 1, data),
+    })
+    assert.equal(response.status, 409)
+    assert.equal((await response.json() as { code: string }).code, 'MATERIAL_VERSION_OUTDATED')
+  }
+  const row = client.runtime.getDb().prepare('SELECT status FROM understanding_items WHERE item_id = ?').get(itemId)
+  assert.deepEqual(row, { status: 'pending' })
+})
+
 test('confirmAllDraft：包含 archived 条目整单 409，不写入、不递增版本', async () => {
   const project = await createProject(client, user)
   seedMaterial(project.projectId, 'mat_all01', [

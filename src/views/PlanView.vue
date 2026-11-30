@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import CloudProjectWorkbench from '@/components/CloudProjectWorkbench.vue'
 import WorkbenchView from '@/views/WorkbenchView.vue'
 import { useActiveProject } from '@/composables/useActiveProject'
@@ -11,6 +11,7 @@ import { useActiveProject } from '@/composables/useActiveProject'
  * 本地项目没有手工建任务的入口，任务来自认领建议，这里如实说明并给出跳转。
  */
 const router = useRouter()
+const route = useRoute()
 const { isCloud, hasProject } = useActiveProject()
 </script>
 
@@ -26,7 +27,7 @@ const { isCloud, hasProject } = useActiveProject()
   </header>
 
   <WorkbenchView v-if="hasProject && !isCloud" section="plan" />
-  <CloudProjectWorkbench v-else-if="hasProject" section="plan" />
+  <CloudProjectWorkbench v-else-if="hasProject" section="plan" :focus-stage="route.query.start === 'stage'" />
 
   <section v-else class="card">
     <div class="card-b">

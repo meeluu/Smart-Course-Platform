@@ -5,6 +5,7 @@ import {
   handleEvidenceCreate,
   handleEvidenceLinks,
   handleEvidenceList,
+  handleEvidenceVisibility,
 } from './evidence.js'
 import { V3Error, toFailureBody } from './errors.js'
 import {
@@ -311,6 +312,11 @@ export async function handleV3Request(
       if (rest.length === 3 && rest[2] === 'links') {
         assertMethod(method, 'POST')
         await handleEvidenceLinks(req, res, runtime, auth, projectId, rest[1] as string)
+        return true
+      }
+      if (rest.length === 3 && (rest[2] === 'hide' || rest[2] === 'restore')) {
+        assertMethod(method, 'POST')
+        await handleEvidenceVisibility(req, res, runtime, auth, projectId, rest[1] as string, rest[2])
         return true
       }
       throw new V3Error('RESOURCE_NOT_FOUND')
