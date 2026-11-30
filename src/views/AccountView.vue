@@ -16,7 +16,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
  */
 const platform = usePlatformStore()
 const workbench = useWorkbenchStore()
-const { localMode, continueLocally, requireLogin } = useAppMode()
+const { localMode } = useAppMode()
 const { isCloud, hasProject } = useActiveProject()
 
 const authError = ref('')
@@ -27,7 +27,6 @@ async function login(input: { account: string; password: string }): Promise<void
   authError.value = ''
   const result = await platform.login(input.account, input.password)
   if (!result.ok) authError.value = result.message || '登录没有完成，请稍后再试'
-  else requireLogin()
 }
 
 async function register(input: {
@@ -39,18 +38,12 @@ async function register(input: {
   authError.value = ''
   const result = await platform.register(input)
   if (!result.ok) authError.value = result.message || '注册没有完成，请稍后再试'
-  else requireLogin()
 }
 
 async function logout(): Promise<void> {
   authError.value = ''
   const result = await platform.logout()
   if (!result.ok) authError.value = result.message
-}
-
-function useLocal(): void {
-  platform.useLocalSource()
-  continueLocally()
 }
 
 /* ---------------------------------------------------------- 本地项目导出 */
@@ -124,7 +117,7 @@ function resetOnboarding(): void {
           <p v-if="platform.authStatus === 'error'" class="notice notice-warn">
             <span class="notice-text">暂时连不上账号服务，可以继续用本地项目；服务恢复后再登录。</span>
           </p>
-          <AuthPanel compact :busy="authBusy" :error="authError" @login="login" @register="register" />
+          <AuthPanel compact :busy="authBusy" :error="authError" @login="login" @register="register" @mode-changed="authError = ''" />
         </template>
       </div>
 
@@ -132,7 +125,7 @@ function resetOnboarding(): void {
         <h3>登录之后</h3>
         <ul>
           <li>项目存到账号里，换电脑、换教室都能接着做。</li>
-          <li>可以用真实论文检索和 AI 建议；本地项目这两项不可用。</li>
+          <li>云端项目支持站内论文检索、阶段候选和跨设备问答记录。本地项目也能查看下一步建议。</li>
           <li>阶段、任务、工作记录跟着账号走，不会因为清理浏览器丢失。</li>
         </ul>
         <p class="hint">不登录也能用：本地项目只存在这台电脑的浏览器里。</p>
@@ -162,7 +155,7 @@ function resetOnboarding(): void {
             class="source-option"
             type="button"
             :aria-pressed="!isCloud"
-            @click="useLocal"
+            @click="platform.useLocalSource()"
           >
             <b>本地项目</b>
             <span>只保存在这台电脑的浏览器里，不需要账号，换设备无法带走。</span>

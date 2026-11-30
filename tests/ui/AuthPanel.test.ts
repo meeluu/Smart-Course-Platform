@@ -3,6 +3,17 @@ import { describe, expect, it } from 'vitest'
 import AuthPanel from '@/components/AuthPanel.vue'
 
 describe('AuthPanel', () => {
+  it('切换到注册时提示父组件清除旧错误，并清空上一次输入的密码', async () => {
+    const wrapper = mount(AuthPanel, { props: { error: '用户名或密码不正确' } })
+    await wrapper.get('#auth-account').setValue('qa-student')
+    await wrapper.get('#auth-password').setValue('old-password')
+    await wrapper.get('.auth-switch button').trigger('click')
+
+    expect(wrapper.emitted('modeChanged')).toHaveLength(1)
+    expect(wrapper.get<HTMLInputElement>('#auth-account').element.value).toBe('qa-student')
+    expect(wrapper.get<HTMLInputElement>('#auth-password').element.value).toBe('')
+  })
+
   it('登录会提交用户名和密码', async () => {
     const wrapper = mount(AuthPanel)
 

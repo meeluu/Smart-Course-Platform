@@ -698,7 +698,7 @@ async function requestChatOnce(
   const result = await requestJson(ADVISOR_CHAT_PATH, {
     method: 'POST',
     body: request,
-    timeoutMs: options.timeoutMs,
+    timeoutMs: options.timeoutMs ?? 105_000,
     signal: options.signal,
     credentials: 'include',
     fetchImpl: options.fetchImpl,

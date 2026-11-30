@@ -8,6 +8,12 @@ export interface ParsedChatAnswer {
   segmentIds: string[]
 }
 
+export function readChatSegmentIds(values: unknown): string[] {
+  if (!Array.isArray(values)) return []
+  return values.flatMap((value) => typeof value === 'string' && value.trim() ? [value.trim()] : [])
+    .slice(0, MAX_CHAT_CITATIONS)
+}
+
 /**
  * 拆分「自然语言回答 + 末尾引用 JSON」。
  *
@@ -24,19 +30,11 @@ export function parseChatAnswer(raw: string): ParsedChatAnswer {
 
   const answer = raw.slice(0, markerIndex).trim()
   const citationText = raw.slice(markerIndex).trim()
-  const segmentIds: string[] = []
+  let segmentIds: string[] = []
   try {
     const parsed: unknown = JSON.parse(citationText)
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const values = (parsed as Record<string, unknown>).segmentIds
-      if (Array.isArray(values)) {
-        for (const value of values) {
-          if (typeof value !== 'string') continue
-          const segmentId = value.trim()
-          if (segmentId !== '') segmentIds.push(segmentId)
-          if (segmentIds.length >= MAX_CHAT_CITATIONS) break
-        }
-      }
+      segmentIds = readChatSegmentIds((parsed as Record<string, unknown>).segmentIds)
     }
   } catch {
     // 引用 JSON 不合法时视为无引用；answer 仍然保留

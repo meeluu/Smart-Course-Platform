@@ -17,15 +17,15 @@ const STORAGE_KEY = 'scp.onboarding.v5.dismissed'
 const STEPS = [
   {
     title: '先有一个项目',
-    text: '在「工作台」里创建项目，填一句目标就够了；成员、周期这些以后随时能补。',
+    text: '在「总览」创建项目，写一句目标。成员和周期可以之后再补。',
   },
   {
     title: '把项目拆成阶段和任务',
-    text: '每个阶段写清完成标准，再拆出一件几次工作能做完的任务。没思路时可以让 AI 给候选，由你逐条确认。',
+    text: '在「计划」写清阶段的完成标准，再拆出几次工作能做完的任务。云端项目可以生成阶段候选，由你确认。',
   },
   {
     title: '每做完一步，记一条',
-    text: '写下做了什么、发现了什么。下次打开项目，AI 会按这些记录和已确认的材料要点给出下一步建议。',
+    text: '在「记录」写下做了什么、发现了什么。「顾问」可以根据当前进度给出下一步建议。',
   },
 ] as const
 
@@ -73,7 +73,6 @@ onMounted(() => {
       </ol>
       <div class="onboarding-actions">
         <button class="btn primary" type="button" @click="dismiss">知道了，开始</button>
-        <span class="onboarding-note">这三次提示只在第一次出现，之后可以在 AI 顾问里随时问。</span>
       </div>
     </div>
   </section>
@@ -102,7 +101,6 @@ onMounted(() => {
 .onboarding-steps h3 { font-size: 13.5px; font-weight: 600; line-height: 1.5; }
 .onboarding-steps p { font-size: 12.5px; color: var(--ink-3); line-height: 1.7; margin-top: 2px; }
 .onboarding-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
-.onboarding-note { font-size: 12.5px; color: var(--ink-4); line-height: 1.6; }
 @media (max-width: 520px) {
   .onboarding-actions { align-items: stretch; flex-direction: column; }
   .onboarding-actions .btn { width: 100%; }

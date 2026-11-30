@@ -93,7 +93,6 @@ onUnmounted(() => {
   if (clock !== null) clearInterval(clock)
 })
 
-defineExpose({ generate })
 </script>
 
 <template>

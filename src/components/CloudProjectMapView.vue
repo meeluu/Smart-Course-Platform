@@ -20,7 +20,7 @@ const project = computed(() => platform.cloudProjectView)
 const emptyTitle = computed(() =>
   cloud.lastError ? '云端项目加载失败' : platform.cloudLoading ? '正在加载云端项目' : '还没有云端项目',
 )
-const milestones = computed(() => project.value?.ms ?? [])
+const milestones = computed(() => cloud.milestones.filter((item) => item.archivedAt === null))
 const tasks = computed(() => project.value?.tasks ?? [])
 const stats = computed(() => cloud.projectStats)
 
@@ -74,7 +74,7 @@ function statusClass(status: TaskStatus): string {
         </div>
         <div class="card-b">
           <p v-if="!milestones.length" class="empty">还没有阶段。回工作台在「阶段管理」里建第一个。</p>
-          <div v-for="milestone in cloud.milestones" :key="milestone.milestoneId" class="map-stage">
+          <div v-for="milestone in milestones" :key="milestone.milestoneId" class="map-stage">
             <div class="map-stage-top">
               <strong>{{ milestone.name }}</strong>
               <span class="tag mono-num">

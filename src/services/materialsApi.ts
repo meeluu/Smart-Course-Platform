@@ -444,7 +444,7 @@ export async function fetchMaterialUnderstanding(
     const result = await requestJson(MATERIALS_UNDERSTANDING_PATH, {
       method: 'POST',
       body: request,
-      timeoutMs: options.timeoutMs,
+      timeoutMs: options.timeoutMs ?? 105_000,
       signal: options.signal,
       fetchImpl: options.fetchImpl,
     })

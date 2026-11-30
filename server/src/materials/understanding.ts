@@ -131,6 +131,32 @@ function buildSources(
   return { sources, unknownReferenceCount, hasShapeIssue }
 }
 
+/** 模型提供的行与摘录都要能在本次提交给模型的原文中核实。 */
+function buildExactSources(
+  references: unknown,
+  segments: Map<string, UnderstandingSegmentInput>,
+  input: MaterialsUnderstandingInput,
+): SourcesResult {
+  const result: SourcesResult = { sources: [], unknownReferenceCount: 0, hasShapeIssue: false }
+  if (!Array.isArray(references) || references.length === 0 || references.length > MAX_SOURCES_PER_ITEM) {
+    return { ...result, hasShapeIssue: true }
+  }
+  for (const ref of references) {
+    const segment = isPlainObject(ref) && typeof ref.segmentId === 'string' ? segments.get(ref.segmentId) : undefined
+    const quote = isPlainObject(ref) && typeof ref.quote === 'string' ? ref.quote.trim() : ''
+    const source = isPlainObject(ref) ? segment?.sourceLines?.find((entry) => entry.line === ref.line) : undefined
+    if (segment === undefined || source === undefined || quote.length < 6 || !source.text.includes(quote)) {
+      return { sources: [], unknownReferenceCount: 1, hasShapeIssue: true }
+    }
+    if (result.sources.some((entry) => entry.segmentId === segment.segmentId && entry.startLine === source.line && entry.quote === quote)) continue
+    result.sources.push({
+      materialId: input.material.materialId, materialName: input.material.name, materialVersion: input.material.version,
+      segmentId: segment.segmentId, startLine: source.line, endLine: source.line, quote,
+    })
+  }
+  return result
+}
+
 /**
  * 输出清理的日志摘要：只保留类别与数量。
  * 不允许放入模型原始文本、原始 segmentId 或材料正文。
@@ -204,6 +230,7 @@ export function normalizeUnderstandingDraft(
   }
 
   const segments = new Map(input.material.segments.map((segment) => [segment.segmentId, segment]))
+  const exact = input.material.segments.some((segment) => segment.sourceLines !== undefined)
   const draft = emptyUnderstandingDraft()
   let hasUnsafeText = false
 
@@ -226,20 +253,33 @@ export function normalizeUnderstandingDraft(
         return
       }
 
-      const text = normalizeText(item.text, MAX_ITEM_TEXT_LENGTH)
+      const sourcesResult = exact ? buildExactSources(item.evidence, segments, input) : buildSources(item.segmentIds, segments, input)
+      const fact = exact && block.key !== 'openQuestions'
+      const excerpt = fact ? sourcesResult.sources.map((source) => source.quote).join('；') : null
+      const text = excerpt === null ? normalizeText(item.text, MAX_ITEM_TEXT_LENGTH)
+        : excerpt.length <= MAX_ITEM_TEXT_LENGTH && excerpt !== '' ? excerpt : null
       if (text === null) {
         collector.droppedItemCount += 1
         pushNote(collector, `${block.key} 含空文本条目，已丢弃`)
         return
       }
       if (!isHumanizedUserText(text)) {
+        // 摘录可能包含材料自身的英文或协议字段。保留传统模型输出检查，
+        // 新的摘录路径仍须通过上面的原文核对。
+        if (fact) {
+          collector.droppedItemCount += 1
+          return
+        }
         hasUnsafeText = true
         collector.droppedItemCount += 1
         pushNote(collector, `${block.key} 含不符合中文安全要求的条目`)
         return
       }
 
-      const sourcesResult = buildSources(item.segmentIds, segments, input)
+      if (exact && block.key === 'openQuestions' && !/[?？]$/.test(text)) {
+        collector.droppedItemCount += 1
+        return
+      }
       collector.unknownSegmentReferenceCount += sourcesResult.unknownReferenceCount
       if (sourcesResult.hasShapeIssue) pushNote(collector, `${block.key} 的引用结构不合法`)
 
@@ -332,6 +372,7 @@ async function callUnderstandingProvider(
     materialType: input.material.type,
     materialVersion: input.material.version,
     projectName: input.projectName,
+    projectContext: input.projectContext,
     segments: input.material.segments,
   }
 
@@ -445,6 +486,7 @@ export function createMaterialsService(options: MaterialsServiceOptions): Materi
           projectId: input.projectId,
           projectRevision: input.projectRevision,
           projectName: input.projectName,
+          projectContext: input.projectContext,
           promptVersion: input.promptVersion,
           material,
         })

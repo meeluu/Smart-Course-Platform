@@ -10,6 +10,7 @@ import {
   bumpProjectRevision,
   hasValidUnderstandingSource,
   loadProject,
+  profileFromJson,
   requiredText,
   toUnderstandingItemDto,
   type MaterialRow,
@@ -499,19 +500,34 @@ export async function handleGenerateMaterialDraft(
     if (material.status !== 'parsed' || (material.type !== 'md' && material.type !== 'txt')) {
       throw new V3Error('MATERIAL_PARSE_FAILED')
     }
-    const segments = db.prepare(
+    const storedSegments = db.prepare(
       "SELECT segment_id AS segmentId, start_line AS startLine, end_line AS endLine, text " +
       "FROM material_segments WHERE material_id = ? AND material_version = ? " +
       "ORDER BY idx LIMIT 100",
     ).all(materialId, materialVersion) as Array<{ segmentId: string; startLine: number; endLine: number; text: string }>
-    if (segments.length === 0) throw invalidInput('这份材料没有可生成要点的片段')
+    if (storedSegments.length === 0) throw invalidInput('这份材料没有可生成要点的片段')
+
+    const originalLines = material.content_text?.replace(/\r\n?/g, '\n').split('\n')
+    const segments = originalLines === undefined ? storedSegments : storedSegments.map((segment) => {
+      const sourceLines: Array<{ line: number; text: string }> = []
+      let nextLine = segment.startLine
+      for (const text of segment.text.split('\n')) {
+        while (nextLine <= segment.endLine && !originalLines[nextLine - 1]?.includes(text)) nextLine += 1
+        if (nextLine > segment.endLine) break
+        if (text.trim()) sourceLines.push({ line: nextLine, text })
+        nextLine += 1
+      }
+      return { ...segment, sourceLines }
+    })
 
     const project = loadProject(db, auth.user.user_id, projectId)
+    const { goal, scope } = profileFromJson(project.profile_json)
     const result = await service.understandV3({
       requestId: ctx.requestId,
       projectId,
       projectRevision: ctx.projectRevision,
       projectName: project.name,
+      projectContext: { goal, scope },
       promptVersion: MATERIAL_UNDERSTANDING_V3_PROMPT_VERSION,
       materials: [{ materialId, version: materialVersion, name: material.name, type: material.type, segments }],
     })

@@ -877,6 +877,7 @@ export interface CloudUnderstandingSource {
   segmentId: string
   startLine: number
   endLine: number
+  quote?: string
 }
 
 export interface CloudUnderstandingItem {

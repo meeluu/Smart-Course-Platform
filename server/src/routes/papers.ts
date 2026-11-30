@@ -6,6 +6,7 @@ import { papersConfig as defaultPapersConfig } from '../config.js'
 import { requireAuth } from '../v3/auth.js'
 import { loadProject } from '../v3/domain.js'
 import { invalidInput, V3Error, V3_CONTRACT_VERSION } from '../v3/errors.js'
+import { requireRequestId } from '../v3/http.js'
 import { lookupIdempotent, requestFingerprint, saveIdempotent } from '../v3/idempotency.js'
 import type { V3Runtime } from '../v3/runtime.js'
 import { sendJson } from './health.js'
@@ -15,7 +16,7 @@ import { sendJson } from './health.js'
  * ----------------------------------------------------------------------------
  * 服务端代理 OpenAlex；模型不参与，不生成、不补写论文字段。
  * 上游超时 / 5xx / 429 一律降级成 200 + fallback + 中文 notice + 空数组；
- * 只有项目不存在、参数非法、服务端缺配置才返回 4xx/5xx。
+ * 请求参数、访问权限和本服务故障使用相应的 HTTP 错误码。
  */
 
 export const PAPERS_SEARCH_PATH = '/api/papers/search'
@@ -23,7 +24,6 @@ export const PAPERS_SEARCH_PATH = '/api/papers/search'
 const OPENALEX_WORKS_URL = 'https://api.openalex.org/works'
 const OPENALEX_SELECT =
   'id,doi,display_name,publication_year,authorships,primary_location,cited_by_count,open_access'
-const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 const DEFAULT_LIMIT = 5
 const MAX_LIMIT = 10
@@ -34,7 +34,6 @@ const STATUS_BY_CODE = {
   UNAUTHORIZED: 401,
   PROJECT_NOT_FOUND: 404,
   IDEMPOTENCY_CONFLICT: 409,
-  PAPERS_UPSTREAM_ERROR: 503,
   INTERNAL: 500,
 } as const
 
@@ -43,7 +42,6 @@ const MESSAGE_BY_CODE = {
   UNAUTHORIZED: '登录状态已失效，请重新登录',
   PROJECT_NOT_FOUND: '项目不存在或无权访问',
   IDEMPOTENCY_CONFLICT: '重复请求的内容不一致，请刷新后重试',
-  PAPERS_UPSTREAM_ERROR: '论文检索暂不可用，请稍后重试',
   INTERNAL: '服务内部错误，请稍后重试',
 } as const
 
@@ -52,7 +50,6 @@ const RETRYABLE_BY_CODE = {
   UNAUTHORIZED: false,
   PROJECT_NOT_FOUND: false,
   IDEMPOTENCY_CONFLICT: false,
-  PAPERS_UPSTREAM_ERROR: true,
   INTERNAL: true,
 } as const
 
@@ -69,7 +66,7 @@ export interface Paper {
 }
 
 export interface PapersSuccessResponse {
-  contractVersion: V3_CONTRACT_VERSION
+  contractVersion: typeof V3_CONTRACT_VERSION
   requestId: string
   projectId: string
   source: 'openalex' | 'fallback'
@@ -78,7 +75,7 @@ export interface PapersSuccessResponse {
 }
 
 export interface PapersFailureResponse {
-  contractVersion: V3_CONTRACT_VERSION
+  contractVersion: typeof V3_CONTRACT_VERSION
   requestId: string | null
   code: PapersFailureCode
   message: string
@@ -100,6 +97,8 @@ interface SearchParams {
   query: string
   limit: number
   requestId: string
+  sort: 'relevance' | 'citations'
+  field: 'all' | 'computer-science' | 'engineering'
 }
 
 type OpenAlexFetchResult =
@@ -121,12 +120,11 @@ function parseLimit(raw: string | null): number {
 
 function parseSearchParams(url: URL): SearchParams {
   const contractVersion = url.searchParams.get('contractVersion')
-  if (contractVersion !== '3.0') throw invalidInput('contractVersion 必须是 "3.0"')
-
-  const requestId = url.searchParams.get('requestId')
-  if (requestId === null || !UUID_V4.test(requestId)) {
-    throw invalidInput('requestId 必须是 UUID')
+  if (contractVersion !== V3_CONTRACT_VERSION) {
+    throw invalidInput(`contractVersion 必须是 "${V3_CONTRACT_VERSION}"`)
   }
+
+  const requestId = requireRequestId({ requestId: url.searchParams.get('requestId') })
 
   const projectId = url.searchParams.get('projectId')
   if (projectId === null || projectId.trim() === '') {
@@ -140,24 +138,22 @@ function parseSearchParams(url: URL): SearchParams {
     throw invalidInput(`query 不能超过 ${MAX_QUERY_LENGTH} 字`)
   }
 
+  const sort = url.searchParams.get('sort') ?? 'relevance'
+  if (sort !== 'relevance' && sort !== 'citations') throw invalidInput('sort 不受支持')
+  const field = url.searchParams.get('field') ?? 'all'
+  if (field !== 'all' && field !== 'computer-science' && field !== 'engineering') {
+    throw invalidInput('field 不受支持')
+  }
+
   return {
     projectId,
     query: trimmedQuery,
     limit: parseLimit(url.searchParams.get('limit')),
     requestId,
+    sort,
+    field,
   }
 }
-
-/**
- * 上游检索词只取学生输入的 query，不拼项目名 / 阶段名。
- * ----------------------------------------------------------------------------
- * OpenAlex 的 `search` 会把整串当成一次 fulltext.search：实测 `search=transformer`
- * 命中 138 万条 Transformer 论文，而把中文项目名与阶段名拼进去后只剩 91 条，
- * 且几乎全是被引 0 次的中文教育类论文——中文词主导了匹配，技术词被淹没。
- *
- * 改用 `title_and_abstract.search` 只在标题与摘要里匹配，排除「全文偶然提到
- * 该词」的高引噪声；项目名与阶段名仍用于归属校验和前端上下文展示。
- */
 
 async function readJsonSafely(response: Response): Promise<unknown> {
   try {
@@ -168,15 +164,20 @@ async function readJsonSafely(response: Response): Promise<unknown> {
 }
 
 async function fetchOpenAlexWorks(
-  query: string,
-  limit: number,
+  params: SearchParams,
   config: PapersConfig,
   fetchImpl: FetchLike,
 ): Promise<OpenAlexFetchResult> {
   const url = new URL(OPENALEX_WORKS_URL)
-  url.searchParams.set('filter', `title_and_abstract.search:${query}`)
-  url.searchParams.set('per-page', String(limit))
-  url.searchParams.set('mailto', config.mailto ?? '')
+  // 单独传递检索词，标点不会进入 OpenAlex 的 filter 语法。
+  url.searchParams.set('search.title_and_abstract', params.query)
+  url.searchParams.set('sort', params.sort === 'citations' ? 'cited_by_count:desc' : 'relevance_score:desc')
+  if (params.field !== 'all') {
+    url.searchParams.set('filter', `topics.field.id:${params.field === 'computer-science' ? '17' : '22'}`)
+  }
+  // 多取候选以补上预印本和正式发表版本合并后的空位。
+  url.searchParams.set('per-page', String(params.limit * 3))
+  if (config.mailto !== null) url.searchParams.set('mailto', config.mailto)
   url.searchParams.set('select', OPENALEX_SELECT)
 
   // 超时后重试一次；仍失败才降级。5xx / 429 不重试，直接降级。
@@ -231,9 +232,15 @@ function asCount(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0
 }
 
-/** 按契约 29.3 映射；无标题条目直接过滤，DOI 用于去重 */
+function normalizedName(value: string): string {
+  return value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+}
+
+/** 映射论文并在上游的排序内合并同一论文的版本。 */
 export function normalizeOpenAlexWorks(works: unknown[], limit: number): Paper[] {
-  const seen = new Set<string>()
+  const seenDois = new Set<string>()
+  const seenIds = new Set<string>()
+  const seenVersions = new Map<string, { authorId: string | null; authorName: string }[]>()
   const papers: Paper[] = []
 
   for (const rawWork of works) {
@@ -244,17 +251,34 @@ export function normalizeOpenAlexWorks(works: unknown[], limit: number): Paper[]
     if (title === null) continue
 
     const doi = asString(rawWork.doi)
-    const dedupeKey = doi ?? asString(rawWork.id) ?? title
-    if (seen.has(dedupeKey)) continue
-    seen.add(dedupeKey)
+    const doiKey = doi?.trim().toLowerCase().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/, '')
+    const id = asString(rawWork.id)
 
     const authorships = Array.isArray(rawWork.authorships) ? rawWork.authorships : []
     const authors: string[] = []
+    let firstAuthorId: string | null = null
     for (const rawAuthorship of authorships) {
       if (!isPlainObject(rawAuthorship)) continue
       const author = isPlainObject(rawAuthorship.author) ? rawAuthorship.author : null
       const name = author === null ? null : asString(author.display_name)
-      if (name !== null) authors.push(name)
+      if (name !== null && author !== null) {
+        if (authors.length === 0) firstAuthorId = asString(author.id)
+        authors.push(name)
+      }
+    }
+
+    const titleKey = normalizedName(title)
+    const firstAuthorName = normalizedName(authors[0] ?? '')
+    const versions = seenVersions.get(titleKey) ?? []
+    const sameVersion = versions.some(({ authorId, authorName }) =>
+      firstAuthorId && authorId ? firstAuthorId === authorId : firstAuthorName !== '' && firstAuthorName === authorName,
+    )
+    if ((doiKey && seenDois.has(doiKey)) || (id && seenIds.has(id)) || sameVersion) continue
+    if (doiKey) seenDois.add(doiKey)
+    if (id) seenIds.add(id)
+    if (titleKey && firstAuthorName) {
+      versions.push({ authorId: firstAuthorId, authorName: firstAuthorName })
+      seenVersions.set(titleKey, versions)
     }
 
     const primaryLocation = isPlainObject(rawWork.primary_location) ? rawWork.primary_location : null
@@ -334,6 +358,8 @@ export function createPapersHandler(
           requestId: params.requestId,
           query: params.query,
           limit: params.limit,
+          ...(params.sort === 'relevance' ? {} : { sort: params.sort }),
+          ...(params.field === 'all' ? {} : { field: params.field }),
         },
       })
       const nowText = options.runtime.now().toISOString()
@@ -349,18 +375,8 @@ export function createPapersHandler(
         return true
       }
 
-      if (config.mailto === null) {
-        logger.warn('论文检索配置缺失', {
-          requestId: params.requestId,
-          projectId: params.projectId,
-          missing: config.missing.join(' / '),
-        })
-        sendPapersFailure(res, 'PAPERS_UPSTREAM_ERROR', params.requestId)
-        return true
-      }
-
       const startedAt = Date.now()
-      const upstream = await fetchOpenAlexWorks(params.query, params.limit, config, fetchImpl)
+      const upstream = await fetchOpenAlexWorks(params, config, fetchImpl)
       const durationMs = Date.now() - startedAt
 
       const responseBody: PapersSuccessResponse =

@@ -42,7 +42,7 @@ export type V3ErrorCode =
   | 'MIGRATION_SOURCE_EXPIRED'
   | 'MIGRATION_SCHEMA_UNSUPPORTED'
   | 'CONTRACT_VERSION_MISMATCH'
-  /** 契约 29.4：论文检索上游未配置（OPENALEX_MAILTO 缺失） */
+  /** 兼容仍可能返回此错误的旧版论文检索服务 */
   | 'PAPERS_UPSTREAM_ERROR'
   | 'RATE_LIMITED'
   | 'PAYLOAD_TOO_LARGE'

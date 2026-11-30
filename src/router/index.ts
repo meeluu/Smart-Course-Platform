@@ -1,4 +1,15 @@
+import { shallowRef } from 'vue'
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+
+export const failedPage = shallowRef<string | null>(null)
+
+class PageLoadError extends Error {}
+
+function loadPage<T>(load: () => Promise<T>): () => Promise<T> {
+  return () => load().catch((cause: unknown) => {
+    throw new PageLoadError('页面资源加载失败', { cause })
+  })
+}
 
 /**
  * 路由：一页一件事
@@ -15,14 +26,14 @@ import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-rou
  * 旧地址（#/map、#/papers、#/）全部保留；未知路径仍然回到总览。
  */
 export const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'workbench', component: () => import('@/views/OverviewView.vue') },
-  { path: '/plan', name: 'plan', component: () => import('@/views/PlanView.vue') },
-  { path: '/records', name: 'records', component: () => import('@/views/RecordsView.vue') },
-  { path: '/materials', name: 'materials', component: () => import('@/views/MaterialsView.vue') },
-  { path: '/advisor', name: 'advisor', component: () => import('@/views/AdvisorView.vue') },
-  { path: '/account', name: 'account', component: () => import('@/views/AccountView.vue') },
-  { path: '/map', name: 'map', component: () => import('@/views/ProjectMapView.vue') },
-  { path: '/papers', name: 'papers', component: () => import('@/views/PapersView.vue') },
+  { path: '/', name: 'workbench', component: loadPage(() => import('@/views/OverviewView.vue')) },
+  { path: '/plan', name: 'plan', component: loadPage(() => import('@/views/PlanView.vue')) },
+  { path: '/records', name: 'records', component: loadPage(() => import('@/views/RecordsView.vue')) },
+  { path: '/materials', name: 'materials', component: loadPage(() => import('@/views/MaterialsView.vue')) },
+  { path: '/advisor', name: 'advisor', component: loadPage(() => import('@/views/AdvisorView.vue')) },
+  { path: '/account', name: 'account', component: loadPage(() => import('@/views/AccountView.vue')) },
+  { path: '/map', name: 'map', component: loadPage(() => import('@/views/ProjectMapView.vue')) },
+  { path: '/papers', name: 'papers', component: loadPage(() => import('@/views/PapersView.vue')) },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -33,3 +44,19 @@ export const router = createRouter({
     return { top: 0 }
   },
 })
+
+let requestedPage = ''
+router.beforeEach((to) => {
+  requestedPage = to.fullPath
+  failedPage.value = null
+})
+router.onError((error, to) => {
+  if (to.fullPath === requestedPage && error instanceof PageLoadError) {
+    failedPage.value = router.resolve(to.fullPath).href
+  }
+})
+
+export function reloadFailedPage(): void {
+  if (failedPage.value !== null) window.history.replaceState(window.history.state, '', failedPage.value)
+  window.location.reload()
+}

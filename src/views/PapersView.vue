@@ -8,6 +8,7 @@ import {
   PAPERS_QUERY_MAX_LENGTH,
   PAPERS_SEARCH_DEFAULT_LIMIT,
   type PaperSearchItem,
+  type PapersSearchOptions,
 } from '@/services/papersApi'
 
 /**
@@ -46,11 +47,18 @@ const stageName = computed(() => {
 /* ------------------------------------------------------------------ 检索状态 */
 
 const query = ref('')
+const sort = ref<NonNullable<PapersSearchOptions['sort']>>('relevance')
+const field = ref<NonNullable<PapersSearchOptions['field']>>('all')
 const inputError = ref('')
 const lastQuery = computed(() => cloud.papers.query ?? '')
 
 const status = computed(() => cloud.papers.status)
-const papers = computed(() => cloud.papers.papers)
+const papers = computed(() => cloud.papers.papers.map((item) => ({
+  ...item, openAccessUrl: webLink(item.openAccessUrl),
+})))
+const localDirections = computed(() => (localProject.value?.papers ?? []).map((item) => ({
+  ...item, link: webLink(item.link),
+})))
 const notice = computed(() => cloud.papers.notice)
 const loading = computed(() => status.value === 'loading')
 
@@ -64,7 +72,7 @@ const showEmptyResult = computed(
 
 const errorMessage = computed(() => cloud.papers.error?.message ?? '')
 
-async function perform(text: string): Promise<void> {
+async function perform(text: string, options?: PapersSearchOptions): Promise<void> {
   const value = text.trim()
   if (value === '') {
     inputError.value = '先写一句你想了解的方向，例如「近海波浪高度预测」'
@@ -76,41 +84,49 @@ async function perform(text: string): Promise<void> {
   }
   inputError.value = ''
 
-  await cloud.searchPapers({ query: value, limit: PAPERS_SEARCH_DEFAULT_LIMIT })
+  await cloud.searchPapers({ query: value, limit: PAPERS_SEARCH_DEFAULT_LIMIT, ...(options ? { options } : {}) })
 }
 
 /** 换项目时清理本页输入。检索结果和最近检索词由 store 隔离。 */
 watch(
-  () => project.value?.projectId ?? null,
+  () => [isCloud.value, project.value?.projectId ?? null],
   () => {
     query.value = ''
+    sort.value = 'relevance'
+    field.value = 'all'
     inputError.value = ''
   },
 )
 
 async function submit(): Promise<void> {
-  await perform(query.value)
+  await perform(query.value, sort.value === 'relevance' && field.value === 'all'
+    ? undefined : { sort: sort.value, field: field.value })
 }
 
 async function retry(): Promise<void> {
-  await perform(lastQuery.value)
+  const options = cloud.papers.options
+  await perform(lastQuery.value, options && (options.sort || options.field) ? options : undefined)
+}
+
+function fieldLabel(value: PapersSearchOptions['field']): string {
+  return value === 'computer-science' ? '计算机科学' : value === 'engineering' ? '工程' : '全部学科'
 }
 
 /* ------------------------------------------------------------ 复制检索提示词 */
 
 const promptText = computed(() => {
   const stage = stageName.value === null ? '' : `，当前阶段是「${stageName.value}」`
-  const direction = lastQuery.value || query.value.trim() || '我的项目方向'
+  const direction = query.value.trim() || (isCloud.value ? lastQuery.value : '') || projectName.value
   return (
     `我在做课程项目「${projectName.value}」${stage}。` +
     `请帮我检索近 5 年关于「${direction}」的论文：` +
     '1) 代表性方法与结论；2) 各自使用的数据与实验条件；3) 可以复现的开源实现。' +
-    '请列出 5 篇并给出 DOI，说明每篇为什么和我的项目相关。'
+    '请优先提供可核验的论文，列出标题、年份和可查到的 DOI，并说明与项目的关系。'
   )
 })
 
 function copyPrompt(): void {
-  const done = (): void => workbench.toast('提示词已复制，粘贴到 GPT 即可检索')
+  const done = (): void => workbench.toast('检索提示词已复制')
   const fallback = (): void => {
     const area = document.createElement('textarea')
     area.value = promptText.value
@@ -133,6 +149,18 @@ function copyPrompt(): void {
 }
 
 /* ------------------------------------------------------------------ 展示格式 */
+
+function webLink(value?: string | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+    if (url.username || url.password) return null
+    return url.href
+  } catch {
+    return null
+  }
+}
 
 function authorsText(item: PaperSearchItem): string {
   if (item.authors.length === 0) return '作者信息暂缺'
@@ -197,12 +225,17 @@ function loadedText(): string {
         <div class="notice notice-info">
           <div class="notice-text">
             真实论文检索需要登录后使用<strong>云端项目</strong>（检索要校验项目归属）。
-            本地项目里可以用下面这段提示词，复制到 GPT 或学术搜索里自己查。
+            填写方向后可以复制提示词。建议到学术数据库核对论文标题与 DOI。
           </div>
         </div>
 
         <p v-if="stageName" class="local-stage">当前阶段：{{ stageName }}（提示词里会带上它）</p>
 
+        <label class="field-label" for="local-paper-query">你想了解的方向</label>
+        <div class="search-row">
+          <input id="local-paper-query" v-model="query" :maxlength="PAPERS_QUERY_MAX_LENGTH"
+            placeholder="留空时用项目名称" />
+        </div>
         <label class="field-label" for="local-paper-prompt">检索提示词</label>
         <textarea id="local-paper-prompt" class="prompt-box" readonly :value="promptText"></textarea>
         <div class="prompt-actions">
@@ -210,11 +243,11 @@ function loadedText(): string {
           <button class="btn" type="button" @click="router.push('/')">回工作台</button>
         </div>
 
-        <template v-if="(localProject?.papers ?? []).length">
+        <template v-if="localDirections.length">
           <h3 class="local-subtitle">这个项目预置的检索方向</h3>
           <p class="local-note">来自题目模板，不是 AI 现场生成的；每条都附了可直接粘贴的检索提示词。</p>
           <article
-            v-for="(item, index) in localProject?.papers ?? []"
+            v-for="(item, index) in localDirections"
             :key="`paper-${index}`"
             class="local-direction"
           >
@@ -258,9 +291,24 @@ function loadedText(): string {
                 {{ loading ? '检索中…' : '检索论文' }}
               </button>
             </div>
+            <div class="search-options">
+              <label for="paper-sort"><span>排序</span>
+                <select id="paper-sort" v-model="sort">
+                  <option value="relevance">相关性优先</option>
+                  <option value="citations">被引量优先</option>
+                </select>
+              </label>
+              <label for="paper-field"><span>学科范围</span>
+                <select id="paper-field" v-model="field">
+                  <option value="all">全部学科</option>
+                  <option value="computer-science">计算机科学</option>
+                  <option value="engineering">工程</option>
+                </select>
+              </label>
+            </div>
             <p id="paper-query-hint" class="search-hint">
-              只按你写的方向检索论文的标题与摘要，返回最多
-              {{ PAPERS_SEARCH_DEFAULT_LIMIT }} 篇；方向越具体越准，换方向重新检索，失败后可按原方向重新检索。
+              检索标题与摘要，最多显示 {{ PAPERS_SEARCH_DEFAULT_LIMIT }} 篇。用 AND 或引号缩小范围。
+              被引次数会随时间变化，可作为影响力参考。
               <span class="search-count">{{ query.trim().length }}/{{ PAPERS_QUERY_MAX_LENGTH }}</span>
             </p>
             <p v-if="inputError" class="field-error" role="alert">{{ inputError }}</p>
@@ -288,6 +336,14 @@ function loadedText(): string {
             <button class="btn" type="button" :disabled="loading" @click="retry">重试</button>
           </div>
 
+          <details v-if="status === 'fallback' || errorMessage !== ''" class="search-alternative">
+            <summary>改用外部学术检索</summary>
+            <p class="search-hint">复制以下提示词，搜索后在学术数据库核对论文标题和 DOI。</p>
+            <label class="sr-only" for="cloud-paper-prompt">检索提示词</label>
+            <textarea id="cloud-paper-prompt" class="prompt-box" readonly :value="promptText"></textarea>
+            <button class="btn" type="button" @click="copyPrompt">复制检索提示词</button>
+          </details>
+
           <div v-if="status === 'idle'" class="empty-state spacious search-idle">
             <h3>先写一个方向，再点「检索论文」</h3>
             <p>
@@ -298,7 +354,7 @@ function loadedText(): string {
 
           <div v-if="showEmptyResult" class="empty-state">
             <h3>这次没有检索到论文</h3>
-            <p>不是服务故障，是这条检索词太窄或太新。可以按顺序试：</p>
+            <p>检索已完成。可以换用常见术语或扩大检索范围：</p>
             <ul class="empty-tips">
               <li>换成本领域常用的英文术语，例如 wave height forecasting；</li>
               <li>去掉过细的限定词，先查大方向再逐步收窄；</li>
@@ -311,18 +367,22 @@ function loadedText(): string {
               <span>找到 {{ papers.length }} 篇</span>
               <small v-if="loadedText()">{{ loadedText() }}</small>
             </div>
+            <p v-if="cloud.papers.resultContext" class="search-hint">
+              {{ cloud.papers.resultContext.query }} · {{ cloud.papers.resultContext.options.sort === 'citations' ? '被引量优先' : '相关性优先' }}
+              · {{ fieldLabel(cloud.papers.resultContext.options.field) }}
+            </p>
             <article v-for="(item, index) in papers" :key="`${item.title}-${index}`" class="paper">
               <h3 class="paper-title">{{ item.title }}</h3>
               <p class="paper-authors">{{ authorsText(item) }}</p>
               <p class="paper-meta">{{ metaText(item) }}</p>
               <div class="paper-actions">
                 <a
-                  v-if="item.openAccessUrl"
+                  v-if="item.openAccessUrl && (!item.doi || item.openAccessUrl !== doiHref(item.doi))"
                   class="btn primary"
                   :href="item.openAccessUrl"
                   target="_blank"
                   rel="noopener noreferrer"
-                >开放获取全文</a>
+                >开放获取入口</a>
                 <a
                   v-if="item.doi"
                   class="btn"
@@ -346,6 +406,13 @@ function loadedText(): string {
 </template>
 
 <style scoped>
+.search-options { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin-top: var(--s3); }
+.search-options label { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-hint); }
+.search-options label span { white-space: nowrap; flex: none; }
+.search-options select { width: auto; min-width: 0; }
+.search-alternative { margin-top: var(--s4); }
+.search-alternative summary { color: var(--accent); cursor: pointer; }
+.search-alternative .btn { margin-top: var(--s2); }
 .field-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
 .search-form { display: grid; }
 .search-row { display: flex; gap: 8px; align-items: stretch; }

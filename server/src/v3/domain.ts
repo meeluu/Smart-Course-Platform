@@ -393,8 +393,7 @@ export function getProgress(
   return row
 }
 
-/** 理解条目 sources_json 中声明的 segmentId；其余元数据一律不可信 */
-function requestedSourceSegmentIds(item: UnderstandingItemRow): string[] {
+function requestedUnderstandingSources(item: UnderstandingItemRow): Record<string, unknown>[] {
   let parsed: unknown
   try {
     parsed = JSON.parse(item.sources_json)
@@ -402,11 +401,8 @@ function requestedSourceSegmentIds(item: UnderstandingItemRow): string[] {
     return []
   }
   if (!Array.isArray(parsed)) return []
-  const ids = parsed
-    .filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object')
-    .map((entry) => (typeof entry.segmentId === 'string' ? entry.segmentId : ''))
-    .filter((segmentId) => segmentId !== '')
-  return [...new Set(ids)]
+  return parsed.filter((entry): entry is Record<string, unknown> =>
+    entry !== null && typeof entry === 'object' && typeof entry.segmentId === 'string' && entry.segmentId !== '')
 }
 
 /**
@@ -423,7 +419,8 @@ export function resolveUnderstandingSourceSegments(
       WHERE material_id = ? AND material_version = ? AND segment_id = ?`,
   )
   const segments: UnderstandingSourceSegment[] = []
-  for (const segmentId of requestedSourceSegmentIds(item)) {
+  const ids = new Set(requestedUnderstandingSources(item).map((entry) => entry.segmentId))
+  for (const segmentId of ids) {
     const row = statement.get(
       item.material_id,
       item.material_version,
@@ -467,6 +464,7 @@ export interface UnderstandingItemDto {
     segmentId: string
     startLine: number
     endLine: number
+    quote?: string
   }>
   status: string
   revision: number
@@ -480,14 +478,21 @@ export function toUnderstandingItemDto(
   item: UnderstandingItemRow,
   materialName: string,
 ): UnderstandingItemDto {
-  const sources = resolveUnderstandingSourceSegments(db, item).map((segment) => ({
-    materialId: item.material_id,
-    materialName,
-    materialVersion: item.material_version,
-    segmentId: segment.segmentId,
-    startLine: segment.startLine,
-    endLine: segment.endLine,
-  }))
+  const exact = item.source === 'model' ? requestedUnderstandingSources(item) : []
+  const sources = resolveUnderstandingSourceSegments(db, item).flatMap((segment) => {
+    const source = {
+      materialId: item.material_id, materialName, materialVersion: item.material_version,
+      segmentId: segment.segmentId, startLine: segment.startLine, endLine: segment.endLine,
+    }
+    const quotes = exact.flatMap((entry) => {
+      const { quote, startLine } = entry
+      if (entry.segmentId !== segment.segmentId || typeof quote !== 'string' || quote.length < 6 ||
+        !segment.text.includes(quote) || typeof startLine !== 'number' || !Number.isInteger(startLine) ||
+        startLine < segment.startLine || startLine > segment.endLine || entry.endLine !== startLine) return []
+      return [{ ...source, startLine, endLine: startLine, quote }]
+    })
+    return quotes.length ? quotes : [source]
+  })
 
   return {
     itemId: item.item_id,

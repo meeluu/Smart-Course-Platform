@@ -145,12 +145,10 @@ const MIN_OPENALEX_TIMEOUT_MS = 500
 const MAX_OPENALEX_TIMEOUT_MS = 30_000
 
 export interface PapersConfig {
-  /** OpenAlex 礼貌池联系邮箱；未配置时为 null，检索返回 503 PAPERS_UPSTREAM_ERROR */
+  /** 可选联系邮箱；未配置时使用匿名查询 */
   mailto: string | null
   /** 上游超时。无论是否配置完整都有值 */
   timeoutMs: number
-  /** 缺失的环境变量名。只放名字，绝不放值 */
-  missing: string[]
 }
 
 /**
@@ -172,17 +170,13 @@ export function parseOpenAlexTimeout(raw: string | undefined): number {
 
 /**
  * 读取论文检索配置。参数可注入，便于测试。
- * 与模型配置一样：缺字段原样暴露成 missing，由路由转成 PAPERS_UPSTREAM_ERROR。
  */
 export function loadPapersConfig(env: NodeJS.ProcessEnv = process.env): PapersConfig {
   const mailto = env.OPENALEX_MAILTO?.trim() ?? ''
-  const missing: string[] = []
-  if (mailto === '') missing.push('OPENALEX_MAILTO')
 
   return {
     mailto: mailto === '' ? null : mailto,
     timeoutMs: parseOpenAlexTimeout(env.OPENALEX_TIMEOUT_MS),
-    missing,
   }
 }
 

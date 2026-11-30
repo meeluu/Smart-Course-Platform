@@ -543,7 +543,8 @@ function parseUnderstandingSource(value: unknown): CloudUnderstandingSource | nu
   ) {
     return null
   }
-  return { materialId, materialName, materialVersion, segmentId, startLine, endLine }
+  const quote = asString(record['quote'])
+  return { materialId, materialName, materialVersion, segmentId, startLine, endLine, ...(quote === null ? {} : { quote }) }
 }
 
 export function parseCloudUnderstandingItem(value: unknown): CloudUnderstandingItem | null {
@@ -1889,7 +1890,7 @@ export async function writeMaterialUnderstanding(
       return { item, added: 0, notice: null }
     },
     signal: options.signal,
-    timeoutMs: options.timeoutMs,
+    timeoutMs: options.timeoutMs ?? (change.action === 'generate' ? 105_000 : undefined),
     fetchImpl: options.fetchImpl,
   })
 }

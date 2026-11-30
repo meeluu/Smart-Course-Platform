@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   login: [input: { account: string; password: string }]
   register: [input: { account: string; displayName: string; password: string; inviteCode: string }]
+  modeChanged: []
 }>()
 
 const mode = ref<'login' | 'register'>('login')
@@ -32,6 +33,10 @@ const submitLabel = computed(() => {
 function switchMode(): void {
   mode.value = mode.value === 'login' ? 'register' : 'login'
   localError.value = ''
+  password.value = ''
+  confirmPassword.value = ''
+  inviteCode.value = ''
+  emit('modeChanged')
 }
 
 function submit(): void {
@@ -70,7 +75,8 @@ function submit(): void {
 </script>
 
 <template>
-  <section class="auth-panel" :class="{ plain: props.plain }" aria-labelledby="auth-title">
+  <section class="auth-panel" :class="{ plain: props.plain }"
+    :aria-labelledby="props.compact ? undefined : 'auth-title'" :aria-label="props.compact ? title : undefined">
     <header v-if="!props.compact" class="auth-head">
       <h2 id="auth-title">{{ title }}</h2>
       <p>{{ mode === 'login' ? '登录后项目会存到账号里，换设备也能接着做。' : '课程项目平台需要邀请码才能注册。' }}</p>

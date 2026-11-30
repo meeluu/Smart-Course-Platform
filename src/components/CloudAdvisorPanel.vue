@@ -20,6 +20,7 @@ const authenticated = computed(() => platform.isAuthenticated !== false)
 const loading = computed(() => advisor.value.status === 'loading')
 const suggestions = computed(() => advisor.value.suggestions)
 const ready = computed(() => advisor.value.status === 'ready')
+const hasResult = computed(() => advisor.value.generatedAt !== null)
 
 const FALLBACK_TEXT: Record<AdvisorFallbackReason, string> = {
   MODEL_TIMEOUT: '模型响应超时，本次建议由服务端规则回答。',
@@ -58,7 +59,7 @@ async function generate(): Promise<void> {
     return
   }
   const result = await cloud.refreshAdvisor({ forceRefresh: true })
-  if (!result.ok) error.value = result.message || '生成建议失败，请稍后重试。'
+  if (!result.ok && result.code !== 'STALE_RESPONSE') error.value = result.message || '生成建议失败，请稍后重试。'
 }
 </script>
 
@@ -80,6 +81,9 @@ async function generate(): Promise<void> {
           结合当前阶段、任务、进展和你已确认的材料要点，生成下一步能直接做的建议。
         </p>
         <p v-if="loading" class="advisor-hint">正在结合当前阶段生成建议…</p>
+        <p v-if="advisor.stale" class="advisor-state" role="status">
+          项目已有新记录或修改。下面是上次生成的建议，可重新生成获取更新。
+        </p>
         <p v-if="failureMessage !== ''" class="advisor-state advisor-state-error" role="alert">
           {{ failureMessage }}
           <button class="btn" type="button" :disabled="loading" @click="generate">重试</button>
@@ -90,11 +94,11 @@ async function generate(): Promise<void> {
 
         <div class="advisor-actions">
           <button class="btn primary" type="button" :disabled="loading" @click="generate">
-            {{ loading ? '生成中…' : (ready ? '重新生成建议' : '生成建议') }}
+            {{ loading ? '生成中…' : (hasResult ? '重新生成建议' : '生成建议') }}
           </button>
         </div>
 
-        <div v-if="ready" class="advisor-suggestions">
+        <div v-if="ready || hasResult" class="advisor-suggestions">
           <p v-if="suggestions.length === 0" class="advisor-state" role="status">
             本次没有返回可用建议，请稍后重试。
           </p>

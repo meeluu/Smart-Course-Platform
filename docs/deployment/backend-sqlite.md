@@ -316,7 +316,7 @@ curl -i -sS http://127.0.0.1:8080/api/auth/me | head -3   # 期望 401
 | 组件 | 上传内容 | 说明 |
 | --- | --- | --- |
 | 后端 | `server/dist/src`（只传 src，**不带 dist/data**，避免测试库覆盖生产库） | CORS 白名单加 papers + credentials 头 |
-| 配置 | `/etc/course-platform/backend.env` 追加 `OPENALEX_MAILTO` | papers 检索的礼貌池标识 |
+| 配置 | `/etc/course-platform/backend.env` 可选 `OPENALEX_MAILTO` | 留空时由服务端匿名查询 OpenAlex |
 | 前端 | `dist/`（index-C5XlJW3y.js） | 死代码清理 + 聊天 credentials 修复 |
 
 重启后验证：服务 `active (running)`、`/health` 200、

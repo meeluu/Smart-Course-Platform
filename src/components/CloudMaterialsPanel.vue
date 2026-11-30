@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import InlineMaterialMarkdown from './InlineMaterialMarkdown.vue'
 import { useCloudStore } from '@/stores/cloud'
 import { bytesToBase64 } from '@/services/materialsApi'
 import { newRequestId } from '@/services/v3Http'
@@ -91,7 +92,9 @@ async function writeUnderstanding(change: MaterialUnderstandingChange): Promise<
     if (selected.value?.materialId !== material.materialId ||
       selected.value.materialVersion !== material.materialVersion) return
     if (!result.ok) {
-      draftError.value = result.message
+      draftError.value = change.action === 'generate' && result.code === 'RESOURCE_NOT_FOUND'
+        ? '材料要点暂时无法生成。可以继续查看材料片段和推进计划。若重试仍失败，请联系平台维护者。'
+        : result.message
       return
     }
     if (change.action === 'edit') editingItemId.value = null
@@ -470,12 +473,14 @@ onMounted(() => {
                       <button class="btn" type="button" :disabled="draftBusy" @click="editingItemId = null">取消</button>
                     </div>
                   </form>
-                  <p v-else class="understanding-text">{{ item.text }}</p>
-                  <small v-if="item.sources.length" class="understanding-source">
-                    来自：{{ item.sources
-                      .map((source) => `第 ${source.startLine}–${source.endLine} 行`)
-                      .join('、') }}
-                  </small>
+                  <p v-else class="understanding-text"><InlineMaterialMarkdown :text="item.text" /></p>
+                  <ul v-if="item.sources.length" class="understanding-sources">
+                    <li v-for="(source, index) in item.sources" :key="`${source.segmentId}-${index}`">
+                      <small v-if="source.quote">原文第 {{ source.startLine }} 行</small>
+                      <small v-else>来源片段第 {{ source.startLine }}–{{ source.endLine }} 行</small>
+                      <q v-if="source.quote && source.quote !== item.text"><InlineMaterialMarkdown :text="source.quote" /></q>
+                    </li>
+                  </ul>
                   <div v-if="canWriteDraft && item.status !== 'archived' && editingItemId !== item.itemId" class="row-actions">
                     <button v-if="item.status !== 'confirmed'" class="btn" type="button" :disabled="draftBusy"
                       @click="writeUnderstanding({ action: 'confirm', itemId: item.itemId, expectedRevision: item.revision })">确认要点</button>
@@ -496,6 +501,9 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.understanding-sources { list-style: none; margin-top: var(--s2); }
+.understanding-list .understanding-sources li { padding: var(--s1) 0; border: 0; color: var(--ink-3); }
+.understanding-sources q { display: block; overflow-wrap: anywhere; font-size: var(--fs-hint); }
 /* 页面级间距由 .page 的 gap 统一负责，组件根节点不写外边距 */
 .materials-head { flex-wrap: wrap; gap: 8px; }
 .materials-head .count { color: var(--ink-4); font-size: 12px; font-weight: 400; }

@@ -80,6 +80,7 @@ const mocked = vi.hoisted(() => ({
     submitProgress: vi.fn(),
     supersedeProgress: vi.fn(),
     refreshProgress: vi.fn(async () => ({ ok: true, data: [] })),
+    refreshRecordContext: vi.fn(async () => ({ ok: true, data: null })),
     createEvidence: vi.fn(),
     isActionLoading: vi.fn((_name: string): boolean => false),
     /* 材料（契约 22.8）：页面把「没读到」与「没有材料」分开，默认给一份已加载的空列表 */
@@ -209,6 +210,38 @@ describe('CloudProjectWorkbench', () => {
     expect(wrapper.text()).not.toContain('整理资料')
   })
 
+  it('刚建项目时总览把建阶段作为唯一推进操作', async () => {
+    mocked.cloud.milestones = []
+    mocked.cloud.tasks = []
+    const wrapper = mount(CloudProjectWorkbench, { props: { section: 'overview' } })
+    const primary = wrapper.get('.next-step .btn.primary')
+    expect(primary.text()).toBe('去建阶段')
+    expect(wrapper.findAll('.next-step button')).toHaveLength(1)
+    expect(wrapper.text()).not.toContain('当前阶段没有待办提示')
+    expect(wrapper.text()).not.toContain('新建云端项目')
+    await primary.trigger('click')
+    expect(mocked.push).toHaveBeenCalledWith('/plan')
+    wrapper.unmount()
+  })
+
+  it('在记录页切换阶段后保留正文并清除旧阶段的关联任务', async () => {
+    mocked.cloud.createEvidence.mockResolvedValue({ ok: true, data: {} })
+    const wrapper = mount(CloudProjectWorkbench, { props: { section: 'records' } })
+    const recordTask = wrapper.get('select[aria-label="工作记录关联任务"]')
+    await recordTask.setValue('task-1')
+    const text = wrapper.get<HTMLTextAreaElement>('[aria-label="工作记录：做了什么"]')
+    await text.setValue('核对了结果')
+    await wrapper.get('select[aria-label="选择记录所属阶段"]').setValue('milestone-2')
+    expect(text.element.value).toBe('核对了结果')
+    expect((recordTask.element as HTMLSelectElement).value).toBe('')
+    await recordTask.setValue('task-2')
+    await wrapper.get('form.record-form').trigger('submit')
+    expect(mocked.cloud.createEvidence).toHaveBeenCalledWith(expect.objectContaining({
+      taskId: 'task-2', milestoneId: 'milestone-2', didWhat: '核对了结果',
+    }))
+    wrapper.unmount()
+  })
+
   it('归档阶段不影响活动阶段排序按钮的边界', () => {
     mocked.cloud.milestones = [
       milestone('milestone-1', '资料整理', 0),
@@ -229,27 +262,24 @@ describe('CloudProjectWorkbench', () => {
   it('点击阶段候选入口会调用真实的候选生成 action', async () => {
     const wrapper = mount(CloudProjectWorkbench)
 
-    await wrapper.get('.candidate-entry button').trigger('click')
+    await wrapper.get('.candidate-panel .candidate-actions button').trigger('click')
 
     await vi.waitFor(() => {
       expect(mocked.cloud.generateCandidates).toHaveBeenCalledWith({ maxCandidates: 2 })
     })
   })
 
-  it('无里程碑时显示新建与候选两个入口，新建会聚焦名称输入', async () => {
+  it('没有阶段时，填写阶段信息会聚焦名称，候选生成只有一个入口', async () => {
     mocked.cloud.milestones = []
     mocked.cloud.tasks = []
 
     const host = document.createElement('div')
     document.body.appendChild(host)
     const wrapper = mount(CloudProjectWorkbench, { attachTo: host })
-    const actions = wrapper.findAll('.empty-actions button')
-
-    const labels = actions.map((item) => item.text())
-    expect(labels).toContain('新建阶段')
-    expect(labels).toContain('根据项目资料生成候选')
-    const createEntry = actions.find((item) => item.text() === '新建阶段')
-    await createEntry?.trigger('click')
+    const createEntry = wrapper.get('.empty-actions button')
+    expect(createEntry.text()).toBe('填写阶段信息')
+    expect(wrapper.findAll('button').filter((item) => item.text().includes('生成候选'))).toHaveLength(1)
+    await createEntry.trigger('click')
     await vi.waitFor(() => {
       expect(document.activeElement?.getAttribute('aria-label')).toBe('阶段名称')
     })
@@ -270,17 +300,44 @@ describe('CloudProjectWorkbench', () => {
     expect((third.get('input[aria-label="阶段名称"]').element as HTMLInputElement).value).toBe('未提交的阶段草稿')
   })
 
-  it('「下一步做什么」按当前阶段数据给出行动，并明确不是 AI 建议', async () => {
+  it('「下一步做什么」按当前阶段数据给出行动，并可直接开始任务', async () => {
     const wrapper = mount(CloudProjectWorkbench)
 
     expect(wrapper.get('.next-step').text()).toContain('开始任务：整理资料')
-    expect(wrapper.get('.next-step').text()).toContain('不是 AI 建议')
 
     const startButton = wrapper.findAll('.next-step-list button').find((item) => item.text() === '开始')
     mocked.cloud.startTask.mockResolvedValue({ ok: true })
     await startButton?.trigger('click')
 
     expect(mocked.cloud.startTask).toHaveBeenCalledWith({ taskId: 'task-1', expectedRevision: undefined })
+  })
+
+  it('阶段统计已有任务但明细还没读到时提示读取，不要求重复创建任务', () => {
+    mocked.cloud.tasks = []
+    mocked.cloud.tasksHydrated = false
+    mocked.cloud.milestones[0]!.taskStats = { total: 1, done: 0, doing: 0, todo: 1, archived: 0, progress: 0 }
+    const wrapper = mount(CloudProjectWorkbench, { props: { section: 'overview' } })
+    expect(wrapper.get('.next-step').text()).toContain('读取当前阶段的任务')
+    expect(wrapper.text()).not.toContain('去新建任务')
+    mocked.cloud.tasksHydrated = true
+  })
+
+  it('保存进展发生版本冲突时在表单内显示错误并保留草稿', async () => {
+    mocked.cloud.submitProgress.mockResolvedValue({
+      ok: false, code: 'PROJECT_REVISION_MISMATCH', message: '项目内容已更新，请刷新后重试',
+    })
+    const wrapper = mount(CloudProjectWorkbench, { props: { section: 'records' } })
+    const input = wrapper.get<HTMLTextAreaElement>('textarea[aria-label="进展内容"]')
+    await input.setValue('完成数据口径核对')
+    await wrapper.get('.record-form:has([aria-label="进展内容"])').trigger('submit')
+    await vi.waitFor(() => expect(wrapper.get('.progress-save-error').text()).toContain('项目内容已更新'))
+    expect(input.element.value).toBe('完成数据口径核对')
+    const refresh = wrapper.findAll('button').find((button) => button.text() === '读取最新记录')
+    expect(refresh).toBeDefined()
+    await refresh?.trigger('click')
+    expect(mocked.cloud.refreshRecordContext).toHaveBeenCalledOnce()
+    expect(wrapper.get('.progress-save-error').text()).toContain('草稿已保留')
+    expect(input.element.value).toBe('完成数据口径核对')
   })
 
   it('任务按钮按各自 action 键显示忙碌态', async () => {

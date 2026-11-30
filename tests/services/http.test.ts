@@ -183,6 +183,20 @@ describe('requestJson：失败路径', () => {
 
     expect(await pending).toEqual({ ok: false, status: null, cause: 'timeout', data: null })
   })
+
+  it('响应头已收到但响应体读取超时时，仍然报告超时', async () => {
+    vi.useFakeTimers()
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      const response = new Response()
+      vi.spyOn(response, 'text').mockImplementation(() =>
+        hangingFetch('/x', init).then((result) => result.text()),
+      )
+      return response
+    }
+    const pending = requestJson('/x', { timeoutMs: 50, fetchImpl })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(await pending).toEqual({ ok: false, status: null, cause: 'timeout', data: null })
+  })
 })
 
 /* -------------------------------------------------------------- F3 回归测试 */

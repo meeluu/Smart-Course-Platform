@@ -76,9 +76,12 @@ const supersedeTarget = computed<ProgressRecord | null>(
 )
 
 const actionError = ref('')
+const recordErrors = reactive({ evidence: '', progress: '' })
+const recordConflict = ref<'evidence' | 'progress' | null>(null)
+const refreshingRecords = ref(false)
+const savingRecords = computed(() => refreshingRecords.value || isBusy('createEvidence') || isBusy('submitProgress'))
 /** 已有项目时也能新建：创建表单由本地开关控制，不依赖“当前没有项目” */
 const showCreate = ref(false)
-const candidatePanel = ref<{ generate: () => Promise<void> } | null>(null)
 
 /**
  * 分区渲染：同一份数据分别出现在总览、计划、记录、顾问、资料、账号数据六个页面。
@@ -111,7 +114,7 @@ async function focusField(target: 'milestone-name' | 'milestone-criteria' | 'tas
           : target === 'progress' ? progressSummaryInput.value
             : evidenceDidWhatInput.value
   if (typeof element?.scrollIntoView === 'function') element.scrollIntoView({ block: 'center' })
-  element?.focus()
+  element?.focus({ preventScroll: true })
 }
 
 const projectForm = reactive({
@@ -190,6 +193,9 @@ watch(
   () => project.value?.projectId ?? null,
   (projectId, previousProjectId) => {
     showAllRecords.value = false
+    recordErrors.evidence = ''
+    recordErrors.progress = ''
+    recordConflict.value = null
     if (previousProjectId !== null && previousProjectId !== undefined) saveDraft(previousProjectId)
     if (projectId !== null) restoreDraft(projectId)
   },
@@ -214,18 +220,14 @@ function isBusy(action: string): boolean {
   return typeof cloud.isActionLoading === 'function' && cloud.isActionLoading(action)
 }
 
-function requestMilestoneCandidates(): void {
-  void nextTick(() => {
-    void candidatePanel.value?.generate()
-  })
-}
-
 type NextStepKind =
   | 'activate-milestone'
   | 'complete-milestone'
   | 'fill-done-criteria'
   | 'create-task'
+  | 'read-tasks'
   | 'start-task'
+  | 'continue-task'
   | 'submit-evidence'
   | 'record-progress'
 
@@ -246,7 +248,7 @@ interface NextStepHint {
  */
 const nextSteps = computed<NextStepHint[]>(() => {
   const milestone = currentMilestone.value
-  if (milestone === null) return []
+  if (milestone === null || milestone.status === 'completed') return []
   const hints: NextStepHint[] = []
   const todoTasks = currentTasks.value.filter((task) => task.status === 'todo')
   const doingTasks = currentTasks.value.filter((task) => task.status === 'doing')
@@ -256,7 +258,7 @@ const nextSteps = computed<NextStepHint[]>(() => {
       id: 'activate-milestone',
       kind: 'activate-milestone',
       title: '先把这个阶段开始',
-      detail: '阶段还没有开始，开始后新进展和工作记录才会落在当前阶段上。',
+      detail: '开始后，这个阶段会成为项目的当前阶段。',
       actionLabel: '开始阶段',
       taskId: null,
     })
@@ -270,6 +272,17 @@ const nextSteps = computed<NextStepHint[]>(() => {
       actionLabel: '去填写',
       taskId: null,
     })
+  }
+  if (!cloud.tasksHydrated || currentTasks.value.length < milestone.taskStats.total) {
+    hints.push({
+      id: 'read-tasks',
+      kind: 'read-tasks',
+      title: '读取当前阶段的任务',
+      detail: '任务明细尚未同步，读取后就能继续已有任务。',
+      actionLabel: '读取任务',
+      taskId: null,
+    })
+    return hints
   }
   if (currentTasks.value.length === 0) {
     hints.push({
@@ -293,7 +306,17 @@ const nextSteps = computed<NextStepHint[]>(() => {
   }
   for (const task of doingTasks.slice(0, 2)) {
     const hasEvidence = cloud.evidence.some((item) => item.taskId === task.taskId && item.status === 'active')
-    if (hasEvidence) continue
+    if (hasEvidence) {
+      hints.push({
+        id: `continue-${task.taskId}`,
+        kind: 'continue-task',
+        title: `继续推进：${task.title}`,
+        detail: '对照任务的完成标准，继续做到可以提交成果。',
+        actionLabel: '去看任务',
+        taskId: task.taskId,
+      })
+      continue
+    }
     hints.push({
       id: `evidence-${task.taskId}`,
       kind: 'submit-evidence',
@@ -315,8 +338,7 @@ const nextSteps = computed<NextStepHint[]>(() => {
   }
   if (
     currentTasks.value.length > 0 &&
-    currentTasks.value.every((task) => task.status === 'done') &&
-    milestone.status !== 'completed'
+    currentTasks.value.every((task) => task.status === 'done')
   ) {
     hints.push({
       id: 'complete-milestone',
@@ -330,8 +352,14 @@ const nextSteps = computed<NextStepHint[]>(() => {
   return hints.slice(0, 4)
 })
 
+const primaryStep = computed(() => nextSteps.value[0] ?? null)
+
 async function runNextStep(hint: NextStepHint): Promise<void> {
   const milestone = currentMilestone.value
+  if (hint.kind === 'read-tasks') {
+    setError(await cloud.refreshTasks())
+    return
+  }
   if (hint.kind === 'activate-milestone' && milestone !== null) {
     await milestoneAction(milestone, 'activate')
     return
@@ -362,13 +390,17 @@ async function runNextStep(hint: NextStepHint): Promise<void> {
     if (task !== undefined) await taskAction(task, 'start')
     return
   }
+  if (hint.kind === 'continue-task') {
+    await router.push('/plan')
+    return
+  }
   if (hint.kind === 'submit-evidence') {
-    // 总览页上没有表单本体：直接把人送到记录页，不在原地空聚焦
+    evidenceForm.taskId = hint.taskId ?? ''
     if (section.value === 'overview') {
+      saveDraft(project.value?.projectId)
       await router.push('/records')
       return
     }
-    evidenceForm.taskId = hint.taskId ?? ''
     await focusField('evidence')
     return
   }
@@ -419,6 +451,13 @@ function startCreate(): void {
 function selectMilestone(event: Event): void {
   const value = (event.target as HTMLSelectElement).value
   selectedMilestoneId.value = value === '' ? null : value
+  if (!currentTasks.value.some((task) => task.taskId === evidenceForm.taskId)) {
+    evidenceForm.taskId = ''
+    evidenceForm.completeTask = false
+  }
+  if (!currentTasks.value.some((task) => task.taskId === progressForm.taskId)) {
+    progressForm.taskId = ''
+  }
   saveDraft(project.value?.projectId)
 }
 
@@ -530,14 +569,43 @@ async function taskAction(task: CloudTask, action: 'start' | 'complete' | 'reope
 }
 
 async function submitProgress(): Promise<void> {
+  if (savingRecords.value) return
+  recordErrors.progress = ''
   const result = await cloud.submitProgress({
     milestoneId: currentMilestone.value?.milestoneId ?? null,
     taskId: progressForm.taskId || null,
     summary: progressForm.summary,
   })
-  if (!setError(result)) {
+  if (recordSaveSucceeded('progress', result)) {
     progressForm.summary = ''
     progressForm.taskId = ''
+  }
+}
+
+function recordSaveSucceeded(kind: 'evidence' | 'progress', result: { ok: boolean; code?: string; message?: string }): boolean {
+  if (result.ok) {
+    if (recordConflict.value === kind) recordConflict.value = null
+    return true
+  }
+  recordErrors[kind] = result.message ?? '保存未完成，请稍后再试'
+  if (result.code === 'PROJECT_REVISION_MISMATCH' || result.code === 'STALE_REVISION' ||
+      result.code === 'TASK_REVISION_MISMATCH') recordConflict.value = kind
+  return false
+}
+
+async function refreshRecords(): Promise<void> {
+  const kind = recordConflict.value
+  if (kind === null || savingRecords.value) return
+  refreshingRecords.value = true
+  try {
+    const result = await cloud.refreshRecordContext()
+    if (recordConflict.value !== kind) return
+    recordErrors[kind] = result.ok
+      ? '已读取最新项目和记录，草稿已保留。核对关联后可以重新保存。'
+      : result.message
+    if (result.ok) recordConflict.value = null
+  } finally {
+    refreshingRecords.value = false
   }
 }
 
@@ -588,6 +656,12 @@ async function saveSupersedeCurrent(): Promise<void> {
 }
 
 async function submitEvidence(): Promise<void> {
+  if (savingRecords.value) return
+  recordErrors.evidence = ''
+  if (evidenceForm.taskId && !currentTasks.value.some((item) => item.taskId === evidenceForm.taskId)) {
+    recordErrors.evidence = '所选任务已不在这个阶段，请重新选择关联任务。'
+    return
+  }
   const task = tasks.value.find((item) => item.taskId === evidenceForm.taskId) ?? null
   const result = await cloud.createEvidence({
     taskId: task?.taskId ?? null,
@@ -598,7 +672,7 @@ async function submitEvidence(): Promise<void> {
     completeTask: evidenceForm.completeTask,
     ...(evidenceForm.completeTask && task !== null ? { expectedTaskRevision: task.revision } : {}),
   })
-  if (!setError(result)) {
+  if (recordSaveSucceeded('evidence', result)) {
     evidenceForm.didWhat = ''
     evidenceForm.foundWhat = ''
     evidenceForm.stillUnsure = ''
@@ -723,70 +797,55 @@ defineExpose({ startCreate })
       <div v-if="show('overview')" class="stack">
         <p v-if="actionError" class="notice notice-error" role="alert">{{ actionError }}</p>
 
-        <section class="card">
-          <div class="card-h">
-            项目概览
-            <span class="spacer"></span>
-            <span class="tag accent">{{ project.short }}</span>
-          </div>
+        <section class="card next-step">
+          <h2 class="card-h overview-section-title">下一步做什么</h2>
           <div class="card-b">
-            <p class="goal-line">{{ project.profile.goal || '还没有填写项目目标' }}</p>
-            <dl class="stat-list">
-              <div class="stat-row">
-                <dt>任务</dt>
-                <dd><span class="mono-num">{{ project.taskStats.done }} / {{ project.taskStats.total }} 个已完成</span></dd>
+            <div v-if="!currentMilestone" class="next-step-main">
+              <div>
+                <h3>先建第一个阶段</h3>
+                <p>给阶段起个名字，写清做到什么程度就能收尾。需要拆解思路时，可以在计划页生成候选。</p>
               </div>
-              <div class="stat-row">
-                <dt>阶段</dt>
-                <dd><span class="mono-num">{{ milestones.length }} 个阶段 · 当前 {{ currentMilestone?.name ?? '未设置' }}</span></dd>
+              <button class="btn primary" type="button" @click="router.push('/plan')">去建阶段</button>
+            </div>
+            <template v-else-if="primaryStep">
+              <div class="next-step-main">
+                <div>
+                  <h3>{{ primaryStep.title }}</h3>
+                  <p>{{ primaryStep.detail }}</p>
+                </div>
+                <button class="btn primary" type="button" :disabled="cloud.busy" @click="runNextStep(primaryStep)">{{ primaryStep.actionLabel }}</button>
               </div>
-              <div class="stat-row">
-                <dt>记录</dt>
-                <dd><span class="mono-num">{{ cloud.evidence.length }} 条工作记录</span></dd>
+              <ul v-if="nextSteps.length > 1" class="next-step-list">
+                <li v-for="hint in nextSteps.slice(1)" :key="hint.id">
+                  <span>{{ hint.title }}</span>
+                  <button class="btn sm" type="button" :disabled="cloud.busy" @click="runNextStep(hint)">{{ hint.actionLabel }}</button>
+                </li>
+              </ul>
+            </template>
+            <div v-else class="next-step-main">
+              <p>{{ currentMilestone.status === 'completed' ? '当前阶段已完成。' : '当前阶段的待办已处理。' }}</p>
+              <button class="btn" type="button" @click="router.push('/plan')">查看计划</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-h overview-section-title">项目进度</h2>
+          <div class="card-b">
+            <dl class="overview-stats">
+              <div>
+                <dt>当前阶段</dt>
+                <dd>{{ currentMilestone?.name ?? '未设置' }}</dd>
+              </div>
+              <div>
+                <dt>已完成任务</dt>
+                <dd class="mono-num">{{ project.taskStats.done }} / {{ project.taskStats.total }}</dd>
+              </div>
+              <div>
+                <dt>工作记录</dt>
+                <dd class="mono-num">{{ cloud.evidence.filter((item) => item.status === 'active').length }} 条</dd>
               </div>
             </dl>
-            <div class="form-actions">
-              <button class="btn" type="button" @click="showCreate = true">新建云端项目</button>
-              <button class="btn" type="button" @click="router.push('/map')">查看项目地图</button>
-            </div>
-          </div>
-        </section>
-
-        <section v-if="!milestones.length" class="card empty-stage">
-          <div class="card-b">
-            <div class="empty-state">
-              <h3>还没有阶段：先建第一个</h3>
-              <p>
-                一个阶段是一次能收尾的工作，写完「阶段名称」和「完成标准」就够了。
-                没想好怎么拆，可以让 AI 根据项目资料给几个候选，再由你逐条确认写入。
-              </p>
-              <div class="empty-actions">
-                <button class="btn primary" type="button" @click="router.push('/plan')">去建阶段</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="card next-step">
-          <div class="card-h">
-            下一步做什么
-            <span class="spacer"></span>
-            <span class="meta">按当前阶段数据整理</span>
-          </div>
-          <div class="card-b">
-            <ol v-if="nextSteps.length" class="next-step-list">
-              <li v-for="hint in nextSteps" :key="hint.id">
-                <div>
-                  <strong>{{ hint.title }}</strong>
-                  <p>{{ hint.detail }}</p>
-                </div>
-                <button class="btn sm" type="button" :disabled="cloud.busy" @click="runNextStep(hint)">{{ hint.actionLabel }}</button>
-              </li>
-            </ol>
-            <p v-else class="empty">当前阶段没有待办提示，可以先记录一次进展，或去「计划」补充新任务。</p>
-            <p class="next-step-note">
-              这些顺序按当前阶段的任务、工作记录和进展排出，不是 AI 建议；AI 给出的下一步在「顾问」页单独生成。
-            </p>
           </div>
         </section>
       </div>
@@ -804,14 +863,13 @@ defineExpose({ startCreate })
                 没想好怎么拆，可以让 AI 根据项目资料给几个候选，再由你逐条确认写入。
               </p>
               <div class="empty-actions">
-                <button class="btn primary" type="button" @click="focusField('milestone-name')">新建阶段</button>
-                <button class="btn" type="button" @click="requestMilestoneCandidates">根据项目资料生成候选</button>
+                <button class="btn primary" type="button" @click="focusField('milestone-name')">填写阶段信息</button>
               </div>
             </div>
           </div>
         </section>
 
-        <section class="card current-stage">
+        <section v-if="currentMilestone" class="card current-stage">
           <div class="card-h">
             <span>当前阶段</span>
             <span class="spacer"></span>
@@ -844,11 +902,10 @@ defineExpose({ startCreate })
               <div class="chain-bar"><i :style="{ width: `${currentMilestone.taskStats.progress}%` }"></i></div>
               <p class="meta mono-num">{{ currentMilestone.taskStats.done }}/{{ currentMilestone.taskStats.total }} 个任务已完成（{{ currentMilestone.taskStats.progress }}%）</p>
             </template>
-            <p v-else class="empty">还没有阶段，下面的「阶段管理」可以直接新建。</p>
           </div>
         </section>
 
-        <CloudCandidatePanel ref="candidatePanel" />
+        <CloudCandidatePanel />
 
         <div class="grid-2">
           <section class="card">
@@ -869,10 +926,6 @@ defineExpose({ startCreate })
                   <button v-if="editingMilestoneId" class="btn sm" type="button" @click="clearMilestoneForm">取消</button>
                 </div>
               </form>
-              <div class="candidate-entry">
-                <button class="btn sm" type="button" @click="requestMilestoneCandidates">根据项目资料生成候选</button>
-                <span class="meta">生成结果需逐条确认后才写入项目。</span>
-              </div>
               <div v-for="milestone in allMilestones" :key="milestone.milestoneId" class="milestone-row" :class="{ archived: milestone.archivedAt !== null }">
                 <div class="milestone-row-main">
                   <strong>{{ milestone.name }}</strong>
@@ -943,6 +996,15 @@ defineExpose({ startCreate })
 
       <!-- ======================================================== 记录 -->
       <div v-if="show('records')" class="stack">
+        <label v-if="currentMilestone" class="hint">
+          记录所属阶段
+          <select class="stage-select" aria-label="选择记录所属阶段"
+            :value="currentMilestone.milestoneId" @change="selectMilestone">
+            <option v-for="milestone in milestones" :key="milestone.milestoneId" :value="milestone.milestoneId">
+              {{ milestone.name }}
+            </option>
+          </select>
+        </label>
         <label class="hint">
           <input v-model="showAllRecords" type="checkbox" />
           查看所有阶段的记录
@@ -956,7 +1018,7 @@ defineExpose({ startCreate })
           <div class="card-b">
             <form class="compact-form record-form" @submit.prevent="submitEvidence">
               <div class="select-wrap">
-                <select v-model="evidenceForm.taskId" aria-label="工作记录关联任务"><option value="">关联当前阶段</option><option v-for="task in currentTasks" :key="task.taskId" :value="task.taskId">{{ task.title }}</option></select>
+                <select v-model="evidenceForm.taskId" aria-label="工作记录关联任务" @change="evidenceForm.completeTask = false"><option value="">{{ currentMilestone ? '关联所选阶段' : '仅关联项目' }}</option><option v-for="task in currentTasks" :key="task.taskId" :value="task.taskId">{{ task.title }}</option></select>
               </div>
               <textarea ref="evidenceDidWhatInput" v-model="evidenceForm.didWhat" placeholder="做了什么" aria-label="工作记录：做了什么" maxlength="300" required></textarea>
               <div class="form-pair">
@@ -965,8 +1027,10 @@ defineExpose({ startCreate })
               </div>
               <label class="checkbox-line"><input v-model="evidenceForm.completeTask" type="checkbox" :disabled="!evidenceForm.taskId" /> 提交后确认完成所选任务</label>
               <div class="form-actions">
-                <button class="btn primary" type="submit" :disabled="isBusy('createEvidence')">{{ isBusy('createEvidence') ? '保存中…' : '保存记录' }}</button>
+                <button class="btn primary" type="submit" :disabled="savingRecords">{{ isBusy('createEvidence') ? '保存中…' : '保存记录' }}</button>
+                <button v-if="recordConflict === 'evidence'" class="btn" type="button" :disabled="savingRecords" @click="refreshRecords">读取最新记录</button>
               </div>
+              <p v-if="recordErrors.evidence" class="field-error" role="alert">{{ recordErrors.evidence }}</p>
             </form>
 
             <div class="divider"></div>
@@ -989,12 +1053,14 @@ defineExpose({ startCreate })
           <div class="card-b">
             <form class="compact-form record-form" @submit.prevent="submitProgress">
               <div class="select-wrap">
-                <select v-model="progressForm.taskId" aria-label="进展关联任务"><option value="">只关联当前阶段</option><option v-for="task in currentTasks" :key="task.taskId" :value="task.taskId">{{ task.title }}</option></select>
+                <select v-model="progressForm.taskId" aria-label="进展关联任务"><option value="">{{ currentMilestone ? '关联所选阶段' : '仅关联项目' }}</option><option v-for="task in currentTasks" :key="task.taskId" :value="task.taskId">{{ task.title }}</option></select>
               </div>
               <textarea ref="progressSummaryInput" v-model="progressForm.summary" placeholder="记录这次推进了什么" aria-label="进展内容" maxlength="1000" required></textarea>
               <div class="form-actions">
-                <button class="btn primary" type="submit" :disabled="isBusy('submitProgress')">{{ isBusy('submitProgress') ? '保存中…' : '保存进展' }}</button>
+                <button class="btn primary" type="submit" :disabled="savingRecords">{{ isBusy('submitProgress') ? '保存中…' : '保存进展' }}</button>
+                <button v-if="recordConflict === 'progress'" class="btn" type="button" :disabled="savingRecords" @click="refreshRecords">读取最新记录</button>
               </div>
+              <p v-if="recordErrors.progress" class="field-error progress-save-error" role="alert">{{ recordErrors.progress }}</p>
             </form>
 
             <div class="divider"></div>
@@ -1107,12 +1173,10 @@ defineExpose({ startCreate })
 .cloud-form, .compact-form { display: grid; gap: 8px; }
 .form-title { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
 
-.goal-line { font-size: 15px; line-height: 1.7; color: var(--ink-2); margin-bottom: 14px; }
-.stat-list { display: grid; }
-.stat-row { display: flex; gap: 16px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
-.stat-row:first-child { border-top: 0; }
-.stat-row dt { width: 44px; flex: none; font-size: 13.5px; color: var(--ink-4); }
-.stat-row dd { margin: 0; font-size: 14.5px; }
+.overview-section-title { font-size: var(--fs-card); }
+.overview-stats { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: var(--s4); }
+.overview-stats dt { font-size: var(--fs-hint); color: var(--ink-3); }
+.overview-stats dd { margin: var(--s1) 0 0; font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
 
 .stage-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .stage-head h2 { font-size: 20px; }
@@ -1151,23 +1215,19 @@ defineExpose({ startCreate })
 .corrected-history { margin-top: 14px; font-size: 13px; color: var(--ink-3); }
 .corrected-history summary { cursor: pointer; color: var(--accent); }
 
-.candidate-entry {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  margin: 14px 0; padding: 12px 14px;
-  background: var(--surface-2); border-radius: var(--r-md);
-}
 .unassigned { margin-top: 14px; }
 .unassigned-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
 
 .checkbox-line { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-3); margin-top: 4px; }
 .checkbox-line input { width: 16px; height: 16px; accent-color: var(--accent); }
 
-.next-step-list { display: grid; gap: 14px; padding-left: 18px; }
-.next-step-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.next-step-list strong { font-size: 14.5px; font-weight: 500; }
-.next-step-list p { margin-top: 4px; font-size: 13.5px; color: var(--ink-3); line-height: 1.65; }
-.next-step-list .btn { flex: none; }
-.next-step-note { margin-top: 16px; font-size: 12.5px; color: var(--ink-4); line-height: 1.6; }
+.next-step-main { display: flex; align-items: center; justify-content: space-between; gap: var(--s5); }
+.next-step-main h3 { font-size: var(--fs-h2); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.next-step-main p { margin-top: var(--s2); max-width: 65ch; color: var(--ink-3); font-size: var(--fs-body); }
+.next-step-main .btn, .next-step-list .btn { flex: none; }
+.next-step-list { list-style: none; margin-top: var(--s5); padding: 0; border-top: 1px solid var(--line-soft); }
+.next-step-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding-top: var(--s3); }
+.next-step-list span { color: var(--ink-2); font-size: var(--fs-body); overflow-wrap: anywhere; }
 
 .export-lead { font-size: 14.5px; color: var(--ink-2); line-height: 1.75; }
 .export-notice { margin-top: 12px; }
@@ -1176,8 +1236,9 @@ defineExpose({ startCreate })
 @media (max-width: 760px) {
   .task-row { flex-direction: column; }
   .task-row .row-actions .btn { flex: 1 1 auto; }
-  .next-step-list li { flex-direction: column; align-items: stretch; }
-  .next-step-list .btn { width: 100%; }
+  .next-step-main { flex-direction: column; align-items: stretch; gap: var(--s4); }
+  .overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .overview-stats > :first-child { grid-column: 1 / -1; }
   .stage-head { flex-direction: column; align-items: stretch; }
   .stage-select-wrap { width: 100%; }
 }

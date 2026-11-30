@@ -175,8 +175,8 @@ const layout = computed(() => {
     const lines = wrapText(title, COL_STEP - 26, TITLE_FS, 2)
     const h = PAD_Y * 2 + lines.length * TITLE_LH + STATUS_GAP + STATUS_LH
     const status = step.status === undefined
-      ? `建议：${step.owner} · AI 追踪中`
-      : `${taskStatusText(step.status)} · AI 追踪中`
+      ? `建议：${step.owner}`
+      : taskStatusText(step.status)
     stepNodes.push({
       key: `st-${step.taskId ?? index}`,
       index,

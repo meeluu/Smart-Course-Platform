@@ -8,6 +8,7 @@ import { useAppMode } from '@/composables/useAppMode'
 import { useScrollReveal } from '@/composables/useScrollReveal'
 import { usePlatformStore } from '@/stores/platform'
 import { useWorkbenchStore } from '@/stores/workbench'
+import { failedPage, reloadFailedPage } from '@/router'
 
 /**
  * 应用外壳
@@ -19,7 +20,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
 const store = useWorkbenchStore()
 const platform = usePlatformStore()
 const route = useRoute()
-const { localMode } = useAppMode()
+const { localMode, continueLocally } = useAppMode()
 useScrollReveal(route)
 
 /**
@@ -83,7 +84,7 @@ const SECONDARY_NAV = [
 const showLogin = computed(
   () => platform.initialized && !platform.isAuthenticated && !localMode.value,
 )
-const showStartup = computed(() => !platform.initialized)
+const showStartup = computed(() => !platform.initialized && !localMode.value)
 const retryingProject = ref(false)
 const showProjectStatus = computed(() =>
   route.path !== '/account' && platform.isCloudSource && platform.cloudProject === null &&
@@ -131,6 +132,10 @@ const currentProjectValue = computed(() =>
     : store.current?.projectId ?? '',
 )
 const hasProjectOptions = computed(() => projectOptions.value.length > 0)
+const currentProjectLabel = computed(() =>
+  projectOptions.value.find((item) => item.value === currentProjectValue.value)?.label
+  ?? platform.cloudProject?.name ?? '选择项目',
+)
 
 function isActive(path: string): boolean {
   return route.path === path
@@ -174,9 +179,10 @@ onMounted(() => {
 })
 
 watch(
-  () => platform.isAuthenticated,
-  (authenticated) => {
-    if (authenticated) inspectMigration()
+  () => [platform.isAuthenticated, platform.isCloudSource] as const,
+  ([authenticated, isCloud]) => {
+    if (authenticated && isCloud) inspectMigration()
+    else migrationVisible.value = false
   },
 )
 
@@ -209,9 +215,9 @@ watch(
         </RouterLink>
 
         <div class="header-mid">
-          <div v-if="hasProjectOptions" class="project-switch">
+          <div v-if="hasProjectOptions" class="project-switch" :title="currentProjectLabel">
             <span class="ps-dot" :class="{ local: !platform.isCloudSource }" aria-hidden="true"></span>
-            <span class="sr-only">当前项目</span>
+            <span class="project-switch-label" aria-hidden="true">{{ currentProjectLabel }}</span>
             <select :value="currentProjectValue" aria-label="切换当前项目" @change="selectProject">
               <option v-for="item in projectOptions" :key="item.value" :value="item.value">
                 {{ item.label }}
@@ -260,9 +266,9 @@ watch(
     </nav>
 
     <main id="main" class="page" tabindex="-1">
-      <div v-if="showStartup" class="startup" role="status">
-        <span class="startup-dot" aria-hidden="true"></span>
-        正在检查登录状态…
+      <div v-if="showStartup" class="startup">
+        <span role="status">正在检查登录状态…</span>
+        <button class="btn" type="button" @click="continueLocally">不登录，用本地项目</button>
       </div>
 
       <LocalMigrationPanel
@@ -276,7 +282,14 @@ watch(
         @dismiss="useLocalProjects"
       />
       <!-- 引导只挂在总览：进到其它页说明已经会用，不再重复打扰 -->
-      <OnboardingGuide v-if="platform.isAuthenticated && route.path === '/'" />
+      <OnboardingGuide v-if="!showStartup && route.path === '/'" />
+      <section v-if="!showStartup && failedPage" class="card" aria-label="页面读取失败">
+        <div class="card-b">
+          <p role="alert">页面资源暂时无法读取。已保存的项目内容可以重新打开。</p>
+          <button class="btn" type="button" @click="reloadFailedPage">重新加载目标页面</button>
+          <button v-if="route.matched.length" class="btn" type="button" @click="failedPage = null">留在当前页面</button>
+        </div>
+      </section>
       <div v-if="!showStartup && showProjectStatus" class="card">
         <div class="card-b">
           <p v-if="retryingProject || platform.cloudLoading || platform.projectsStatus === 'loading' || !projectReadError" role="status">
@@ -307,15 +320,10 @@ watch(
 .account-name { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .startup {
-  display: flex; align-items: center; gap: 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 80px 0; justify-content: center;
   font-size: 14px; color: var(--ink-3);
 }
-.startup-dot {
-  width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
-  animation: pulse 1.1s var(--ease) infinite;
-}
-@keyframes pulse { 0%,100% { opacity: .3; } 50% { opacity: 1; } }
 
 main:focus { outline: none; }
 

@@ -189,6 +189,13 @@ export function buildMockSuggestions(request: AdvisorRequest): Suggestion[] {
  * 因此能稳定通过输出校验（用于本地联调与测试，不用于部署）。
  */
 export function buildMockUnderstandingDraft(request: UnderstandingProviderInput): unknown {
+  const segmentWithLines = request.segments.find((segment) => segment.sourceLines?.some((line) => line.text.trim().length >= 6))
+  const line = segmentWithLines?.sourceLines?.find((entry) => entry.text.trim().length >= 6)
+  if (segmentWithLines && line) {
+    const quote = line.text.trim().slice(0, 250)
+    return { goalCandidates: [{ text: quote, evidence: [{ segmentId: segmentWithLines.segmentId, line: line.line, quote }] }],
+      outcomeCandidates: [], dataNotes: [], methodNotes: [], openQuestions: [] }
+  }
   const first = request.segments[0]
   const second = request.segments[1]
 

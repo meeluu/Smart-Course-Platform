@@ -101,6 +101,32 @@ async function openStore(captured: Captured[] = []) {
 }
 
 describe('云端顾问建议', () => {
+  it('写工作记录后保留上一轮建议并提示更新；版本前进后紧接着可提交进展', async () => {
+    const base = cloudRoutes(fixtures())
+    const writes: Array<[string, number]> = []
+    installFetch((url, init) => {
+      if (url.endsWith('/api/advisor/recommendations')) return jsonResponse(suggestionResponse(init))
+      if (init.method !== 'POST' || !/\/(evidence|progress)$/.test(url)) return base(url, init)
+      const body = JSON.parse(String(init.body))
+      const kind = url.endsWith('/evidence') ? 'evidence' : 'progress'
+      writes.push([kind, body.projectRevision])
+      return jsonResponse({
+        contractVersion: '3.0', projectId: PROJECT_ID, requestId: body.requestId, replayed: false,
+        projectRevision: body.projectRevision + 1,
+        data: kind === 'evidence' ? { evidence: makeEvidence(), doubt: null, task: null, milestoneStats: null }
+          : { progress: makeProgress(), milestoneStats: null },
+      })
+    })
+    const store = useCloudStore()
+    await store.openProject(PROJECT_ID)
+    expect((await store.refreshAdvisor()).ok).toBe(true)
+    const suggestions = store.advisor.suggestions
+    expect((await store.createEvidence({ taskId: null, milestoneId: 'ms_1', didWhat: '检查字段' })).ok).toBe(true)
+    expect((await store.submitProgress({ taskId: null, milestoneId: 'ms_1', summary: '完成字段核对' })).ok).toBe(true)
+    expect(writes).toEqual([['evidence', 5], ['progress', 6]])
+    expect(store.advisor).toMatchObject({ status: 'ready', stale: true, suggestions })
+  })
+
   it('云端项目默认发 v3：请求体带真实 milestoneContext，且提示词版本与接口匹配', async () => {
     const captured: Captured[] = []
     const store = await openStore(captured)

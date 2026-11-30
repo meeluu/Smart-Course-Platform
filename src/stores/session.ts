@@ -100,6 +100,7 @@ export const useSessionStore = defineStore('session', () => {
     projectsStatus.value = 'loading'
     projectsError.value = null
 
+    const previous = projects.value
     const result = await listProjects({
       signal: options.signal,
       timeoutMs: options.timeoutMs,
@@ -120,9 +121,19 @@ export const useSessionStore = defineStore('session', () => {
       return failure(result.error)
     }
 
-    projects.value = result.data.projects
+    const createdDuringRead = projects.value.filter((entry) =>
+      !previous.some((item) => item.projectId === entry.projectId) &&
+      !result.data.projects.some((item) => item.projectId === entry.projectId),
+    )
+    projects.value = [...createdDuringRead, ...result.data.projects]
     projectsStatus.value = 'ready'
-    return { ok: true, data: result.data.projects }
+    return { ok: true, data: projects.value }
+  }
+
+  function rememberCreatedProject(project: CloudProjectSummary): void {
+    projects.value = [project, ...projects.value.filter((item) => item.projectId !== project.projectId)]
+    projectsStatus.value = 'ready'
+    projectsError.value = null
   }
 
   /**
@@ -266,6 +277,7 @@ export const useSessionStore = defineStore('session', () => {
     currentUserId,
     restoreSession,
     loadProjects,
+    rememberCreatedProject,
     login,
     register,
     logout,

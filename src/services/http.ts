@@ -86,12 +86,7 @@ export interface HttpRequestOptions {
 type JsonReadResult = { parsed: true; value: unknown } | { parsed: false }
 
 async function readJson(response: Response): Promise<JsonReadResult> {
-  let text: string
-  try {
-    text = await response.text()
-  } catch {
-    return { parsed: false }
-  }
+  const text = await response.text()
   if (text.trim() === '') return { parsed: true, value: null }
   try {
     return { parsed: true, value: JSON.parse(text) as unknown }
@@ -166,7 +161,7 @@ export async function requestJson(path: string, options: HttpRequestOptions = {}
       console.warn(`[http] ${method} ${path} 超时（${timeoutMs}ms）`)
       return { ok: false, status: null, cause: 'timeout', data: null }
     }
-    if (isAbortError(error)) {
+    if (controller.signal.aborted || isAbortError(error)) {
       return { ok: false, status: null, cause: 'aborted', data: null }
     }
     console.warn(`[http] ${method} ${path} 网络请求失败（${error instanceof Error ? error.name : 'unknown'}）`)

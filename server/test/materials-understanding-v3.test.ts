@@ -43,6 +43,16 @@ function recordingProvider(): RecordedProvider {
         state.calls += 1
         state.inputs.push(input)
         const first = input.segments[0]
+        const line = first?.sourceLines?.find((entry) => entry.line === 3)
+        if (first && line) {
+          const evidence = [{ segmentId: first.segmentId, line: line.line, quote: line.text }]
+          const invented = { text: '编出的结论', evidence: [{ ...evidence[0], quote: '本行不存在的内容' }] }
+          return { draft: {
+            goalCandidates: [{ text: '模型擅自加入的说明', evidence }, invented],
+            outcomeCandidates: [], dataNotes: [], methodNotes: [],
+            openQuestions: [{ text: '应当核对哪些原始字段？', evidence }, { text: '数据必须补齐。', evidence }],
+          } }
+        }
         const segmentIds = first === undefined ? [] : [first.segmentId]
         return {
           draft: {
@@ -563,7 +573,7 @@ test('云端上传后生成待确认要点，确认和重新生成保留已有�
       cookie: user.cookie,
       body: envelope(project.projectId, project.projectRevision, {
         name: '实验说明.md',
-        contentBase64: Buffer.from('课程实验要求核对观测数据和字段。').toString('base64'),
+        contentBase64: Buffer.from('# 课程实验\n\n课程实验要求核对观测数据和字段。').toString('base64'),
       }),
     })
     assert.equal(upload.status, 200)
@@ -580,16 +590,20 @@ test('云端上传后生成待确认要点，确认和重新生成保留已有�
     assert.equal(generation.status, 200)
     const generated = await generation.json() as { projectRevision: number; replayed: boolean; data: { added: number } }
     assert.equal(generated.replayed, false)
-    assert.equal(generated.data.added, 5)
+    assert.equal(generated.data.added, 2)
     assert.equal(generated.projectRevision, uploaded.projectRevision)
     assert.equal(recorder.calls, 1)
 
     const read = await client.request(path, { cookie: user.cookie })
     const draft = await read.json() as {
-      data: { items: Array<{ itemId: string; revision: number; status: string; sources: unknown[] }> }
+      data: { items: Array<{ itemId: string; revision: number; status: string; text: string; sources: Array<{ startLine: number; endLine: number; quote: string }> }> }
     }
-    assert.equal(draft.data.items.length, 5)
+    assert.equal(draft.data.items.length, 2)
     assert.ok(draft.data.items.every((item) => item.status === 'pending' && item.sources.length === 1))
+    assert.ok(draft.data.items.some((item) => item.text === '课程实验要求核对观测数据和字段。'))
+    assert.ok(draft.data.items.every((item) => item.sources[0]?.startLine === 3 &&
+      item.sources[0]?.endLine === 3 && item.sources[0]?.quote === '课程实验要求核对观测数据和字段。'))
+    assert.ok(recorder.inputs[0]?.projectContext?.goal)
     const first = draft.data.items[0]!
     const confirmed = await client.request(path + '/items/' + first.itemId + '/confirm', {
       method: 'POST', cookie: user.cookie,
@@ -608,7 +622,7 @@ test('云端上传后生成待确认要点，确认和重新生成保留已有�
     assert.equal((await again.json() as { data: { added: number } }).data.added, 0)
     const refreshed = await client.request(path, { cookie: user.cookie })
     const restored = await refreshed.json() as typeof draft
-    assert.equal(restored.data.items.length, 5)
+    assert.equal(restored.data.items.length, 2)
     assert.equal(restored.data.items.find((item) => item.itemId === first.itemId)?.status, 'confirmed')
   } finally {
     await client.close()

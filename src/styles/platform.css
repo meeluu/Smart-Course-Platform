@@ -13,20 +13,21 @@
   --surface-3:#ecf1f5;
   --ambient-1:rgba(20,83,154,.07);
   --ambient-2:rgba(28,120,150,.05);
-  --header-bg:rgba(255,255,255,.82);
+  --header-height:60px;
+  --nav-height:46px;
 
   /* 墨色：正文、次级、说明、弱化 */
-  --ink:var(--ink);
-  --ink-2:var(--ink-2);
-  --ink-3:var(--ink-3);
-  --ink-4:var(--ink-4);
+  --ink:#17211e;
+  --ink-2:#41504b;
+  --ink-3:#65716c;
+  --ink-4:#8b968f;
 
   /* 线：只给表格、表单控件、页头分隔 */
   --line:#dfe6ec;
   --line-soft:#ecf1f5;
 
   /* 唯一强调色：交互、当前、主按钮 */
-  --accent:var(--accent);
+  --accent:#14539a;
   --accent-deep:#0e3e73;
   --accent-soft:#eaf1f8;
   --accent-line:#c4d8ea;
@@ -41,7 +42,7 @@
 
   /* 语义色只以文字与小面积标记出现，不做第二套品牌色 */
   --ok:#1b6b4a;      --ok-soft:#eaf2ed;      --ok-line:#c9dfd2;
-  --warn:var(--warn);    --warn-soft:var(--warn-soft);    --warn-line:var(--warn-line);
+  --warn:#8a5a00;    --warn-soft:#fbf3e4;    --warn-line:#e8d3a8;
   --danger:#93342c;  --danger-soft:#fbeeec;  --danger-line:#e7c5c0;
 
   /* 间距：4 的倍数，八档 */
@@ -68,7 +69,7 @@
 }
 
 * { margin:0; padding:0; box-sizing:border-box; }
-html { -webkit-text-size-adjust:100%; }
+html { -webkit-text-size-adjust:100%; scroll-padding-top:calc(var(--header-height) + var(--nav-height) + 12px); }
 body {
   font-family:var(--font);
   background:var(--bg);
@@ -147,7 +148,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .app-header-in {
   max-width:1280px; margin:0 auto;
   padding:0 var(--s5);
-  height:60px;
+  height:var(--header-height);
   display:flex; align-items:center; gap:var(--s5);
 }
 .brand { display:flex; align-items:center; gap:var(--s2); min-width:0; }
@@ -166,33 +167,35 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 
 /* 项目切换器：安静的一枚下拉，不抢导航的位置 */
 .project-switch {
-  display:flex; align-items:center; gap:8px;
+  position:relative; display:flex; align-items:center; gap:8px; min-height:32px;
   max-width:340px; min-width:0;
   background:var(--surface-2);
   border:1px solid transparent;
   border-radius:var(--r-pill);
-  padding:4px 6px 4px 12px;
+  padding:4px 24px 4px 12px;
   transition:border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
 .project-switch:hover { background:var(--surface-3); }
 .project-switch:focus-within { border-color:var(--accent-line); background:var(--surface); }
 .project-switch .ps-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none; }
 .project-switch .ps-dot.local { background:var(--ink-4); }
-.project-switch select {
-  border:0; background:transparent; font-family:inherit; font-size:var(--fs-hint); color:var(--ink-2);
-  max-width:250px; padding:4px 2px; outline:none; cursor:pointer;
-  text-overflow:ellipsis;
+.project-switch-label { min-width:0; max-width:250px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-hint); }
+.project-switch:has(select)::after {
+  content:""; position:absolute; right:10px; top:calc(50% - 5px);
+  width:6px; height:6px; border-right:1.5px solid var(--ink-4); border-bottom:1.5px solid var(--ink-4);
+  transform:rotate(45deg); pointer-events:none;
 }
+.project-switch select { position:absolute; inset:0; opacity:0; width:100%; height:100%; }
 
 .app-nav {
-  position:sticky; top:60px; z-index:29;
+  position:sticky; top:calc(var(--header-height) + 1px); z-index:29;
   background:var(--surface);
   border-bottom:1px solid var(--line-soft);
 }
 .app-nav-in {
   max-width:1280px; margin:0 auto; padding:0 var(--s5);
   display:flex; align-items:center; gap:var(--s1);
-  height:46px;
+  height:var(--nav-height);
 }
 .app-nav a {
   position:relative;
@@ -211,12 +214,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .app-nav .nav-secondary { display:flex; gap:var(--s1); }
 .app-nav .nav-secondary a { font-size:var(--fs-hint); color:var(--ink-4); }
 .app-nav .nav-secondary a.router-link-active { color:var(--accent); }
-
-/* 吸顶页头：有背景模糊能力时半透明，不支持时退回纯白 */
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .app-header { background:var(--header-bg); backdrop-filter:blur(18px) saturate(140%); -webkit-backdrop-filter:blur(18px) saturate(140%); }
-  .app-nav { background:var(--header-bg); backdrop-filter:blur(18px) saturate(140%); -webkit-backdrop-filter:blur(18px) saturate(140%); }
-}
 
 /* 账号入口 */
 .account-btn {
@@ -384,16 +381,7 @@ input::placeholder, textarea::placeholder { color:var(--ink-4); }
 input:focus, select:focus, textarea:focus { border-color:var(--accent); background:var(--surface); box-shadow:var(--ring); }
 input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--danger-line); }
 textarea { resize:vertical; min-height:88px; line-height:var(--lh-normal); }
-select { cursor:pointer; appearance:none; background-image:none; padding-right:34px; }
-
-/* 下拉箭头用 CSS 画，避免图标依赖 */
-.select-wrap { position:relative; }
-.select-wrap::after {
-  content:""; position:absolute; right:13px; top:50%;
-  width:6px; height:6px; margin-top:-5px;
-  border-right:1.5px solid var(--ink-4); border-bottom:1.5px solid var(--ink-4);
-  transform:rotate(45deg); pointer-events:none;
-}
+select { cursor:pointer; -webkit-appearance:auto; appearance:auto; }
 
 .form-row { display:grid; gap:var(--s2); }
 .form-actions { display:flex; gap:var(--s2); flex-wrap:wrap; margin-top:var(--s4); }
@@ -514,13 +502,13 @@ select { cursor:pointer; appearance:none; background-image:none; padding-right:3
   .app-nav-in { padding:0 var(--s2); overflow-x:auto; scrollbar-width:none; }
   .app-nav-in::-webkit-scrollbar { display:none; }
   .app-nav a { padding:0 12px; flex:none; }
-  .app-nav .nav-secondary { display:none; }
+  .app-nav .nav-secondary { flex:none; }
   /* 手机端保留项目切换：它是功能入口，不能因为窄屏消失 */
   .header-mid { display:flex; justify-content:flex-end; flex:1; min-width:0; }
   .brand-text small { display:none; }
   .brand-text b { font-size:var(--fs-list); max-width:92px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .project-switch { max-width:150px; padding-left:9px; }
-  .project-switch select { max-width:110px; font-size:var(--fs-label); }
+  .project-switch-label { font-size:var(--fs-label); }
   .project-switch.empty { display:none; }
   .page-head { flex-direction:column; gap:var(--s3); }
   .page-head-actions { width:100%; }

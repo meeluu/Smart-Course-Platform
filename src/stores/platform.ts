@@ -21,6 +21,7 @@ import { useMigrationStore, type MigrateOptions } from './migration'
 import { useSessionStore, type SessionApiOptions } from './session'
 import { useWorkbenchStore } from './workbench'
 import { toWorkbenchProjectView } from '@/domain/cloudView'
+import { useAppMode } from '@/composables/useAppMode'
 import { makeV3Error, type V3ApiError } from '@/services/v3Http'
 import type { ActionResult } from '@/domain/recommendation'
 import type {
@@ -52,6 +53,7 @@ export const usePlatformStore = defineStore('platform', () => {
   const cloud = useCloudStore()
   const migration = useMigrationStore()
   const workbench = useWorkbenchStore()
+  const { localMode, continueLocally, requireLogin } = useAppMode()
 
   /** 当前工作台展示的是哪一类项目；不是“数据副本” */
   const source = ref<ProjectSource>('local')
@@ -126,7 +128,7 @@ export const usePlatformStore = defineStore('platform', () => {
       }
       initialized.value = true
       lastInitResult = result
-      if (session.status === 'authenticated') source.value = 'cloud'
+      if (session.status === 'authenticated') source.value = localMode.value ? 'local' : 'cloud'
       else if (session.status === 'unauthenticated') source.value = 'local'
       return result
     })()
@@ -152,7 +154,7 @@ export const usePlatformStore = defineStore('platform', () => {
     options: SessionApiOptions = {},
   ): Promise<ActionResult<AuthSnapshot>> {
     const result = await session.login(account, password, options)
-    if (result.ok) source.value = 'cloud'
+    if (result.ok) useCloudSource()
     return result
   }
 
@@ -161,7 +163,7 @@ export const usePlatformStore = defineStore('platform', () => {
     options: SessionApiOptions = {},
   ): Promise<ActionResult<AuthSnapshot>> {
     const result = await session.register(input, options)
-    if (result.ok) source.value = 'cloud'
+    if (result.ok) useCloudSource()
     return result
   }
 
@@ -192,7 +194,7 @@ export const usePlatformStore = defineStore('platform', () => {
       return failure(makeV3Error('PROJECT_NOT_FOUND'))
     }
 
-    source.value = 'cloud'
+    useCloudSource()
     const result = await cloud.openProject(projectId, {
       ...options,
       expectedOwnerUserId: session.currentUserId ?? undefined,
@@ -205,7 +207,7 @@ export const usePlatformStore = defineStore('platform', () => {
 
   /**
    * 创建云端项目：profile 由调用方按契约提供，本层不做题目/成员等业务映射。
-   * 成功后刷新项目列表并切到云端来源。
+   * 成功后立即用创建响应更新项目列表。
    */
   async function createCloudProject(
     input: CreateCloudProjectInput,
@@ -217,20 +219,36 @@ export const usePlatformStore = defineStore('platform', () => {
       expectedOwnerUserId: session.currentUserId ?? undefined,
     })
     if (result.ok) {
-      source.value = 'cloud'
-      await session.loadProjects(options)
+      const project = result.data
+      session.rememberCreatedProject({
+        projectId: project.projectId,
+        name: project.name,
+        short: project.short,
+        status: 'active',
+        projectRevision: project.projectRevision,
+        currentMilestoneId: project.currentMilestoneId,
+        currentMilestone: project.currentMilestone,
+        milestoneCount: project.milestones.length,
+        taskCount: project.taskStats.total,
+        doneTaskCount: project.taskStats.done,
+        updatedAt: project.updatedAt,
+      })
+      useCloudSource()
     }
     return result
   }
 
   /** 切回本地项目时只改来源，不删除云端缓存，也不触发本地写盘 */
   function useLocalSource(): void {
+    continueLocally()
     source.value = 'local'
   }
 
   /** 进入云端界面；具体项目仍由页面通过 selectCloudProject 选择 */
   function useCloudSource(): void {
-    if (session.isAuthenticated) source.value = 'cloud'
+    if (!session.isAuthenticated) return
+    requireLogin()
+    source.value = 'cloud'
   }
 
   /** 只读检测本地项目，不发请求；由页面显式触发 */
@@ -265,7 +283,7 @@ export const usePlatformStore = defineStore('platform', () => {
   watch(
     () => session.status,
     (status) => {
-      if (status === 'authenticated') source.value = 'cloud'
+      if (status === 'authenticated') source.value = localMode.value ? 'local' : 'cloud'
       else if (status === 'unauthenticated') source.value = 'local'
     },
   )

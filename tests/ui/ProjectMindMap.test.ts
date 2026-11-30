@@ -71,7 +71,7 @@ afterEach(() => {
 })
 
 describe('ProjectMindMap：任务状态渲染进地图 SVG', () => {
-  it('认领后的 doing 任务显示「进行中 · AI 追踪中」，不走建议兜底', () => {
+  it('认领后的 doing 任务显示「进行中」，不走建议兜底', () => {
     const store = freshStore()
     const { taskId } = createProjectWithTask(store, '地图组件项目', '把数据处理脚本跑通')
     const project = store.current
@@ -89,16 +89,16 @@ describe('ProjectMindMap：任务状态渲染进地图 SVG', () => {
 
     const texts = svgTexts(wrapper)
     expect(texts).toContain(stepTitle)
-    expect(texts).toContain('进行中 · AI 追踪中')
+    expect(texts).toContain('进行中')
     // 状态与标题配对：SVG 文本顺序里，标题的下一个节点就是它的状态
     const titleIndex = texts.indexOf(stepTitle)
     expect(titleIndex).toBeGreaterThan(-1)
-    expect(texts[titleIndex + 1]).toBe('进行中 · AI 追踪中')
+    expect(texts[titleIndex + 1]).toBe('进行中')
     // 有真实状态时不再显示「建议：」兜底文案
     expect(texts.some((text) => text.startsWith('建议：'))).toBe(false)
   })
 
-  it('提交证据确认完成后，同一任务显示「已完成 · AI 追踪中」', async () => {
+  it('提交证据确认完成后，同一任务显示「已完成」', async () => {
     const store = freshStore()
     const { taskId } = createProjectWithTask(store, '地图组件项目', '完成实验数据对比')
     const project = store.current
@@ -119,16 +119,16 @@ describe('ProjectMindMap：任务状态渲染进地图 SVG', () => {
     const wrapper = mountMap(project)
     const texts = svgTexts(wrapper)
     expect(texts).toContain(stepTitle)
-    expect(texts).toContain('已完成 · AI 追踪中')
+    expect(texts).toContain('已完成')
     const titleIndex = texts.indexOf(stepTitle)
     expect(titleIndex).toBeGreaterThan(-1)
-    expect(texts[titleIndex + 1]).toBe('已完成 · AI 追踪中')
-    // 该任务已完成：地图里不应再出现它的「进行中 · AI 追踪中」
+    expect(texts[titleIndex + 1]).toBe('已完成')
+    // 该任务已完成：地图里不应再出现它的「进行中」
     //（注意「进行中」三个字也会出现在里程碑状态里，所以断言用任务状态专属的完整文案）
-    expect(texts.some((text) => text.includes('进行中 · AI 追踪中'))).toBe(false)
+    expect(texts.some((text) => text.includes('进行中'))).toBe(false)
   })
 
-  it('没有 status 的旧建议走兜底文案「建议：待定 · AI 追踪中」，与真实状态共存', () => {
+  it('没有 status 的旧建议走兜底文案「建议：待定」，与真实状态共存', () => {
     const store = freshStore()
     createProjectWithTask(store, '地图组件项目', '把数据处理脚本跑通')
     const project = store.current
@@ -147,11 +147,11 @@ describe('ProjectMindMap：任务状态渲染进地图 SVG', () => {
     const wrapper = mountMap(project)
     const texts = svgTexts(wrapper)
     expect(texts).toContain(legacyTitle)
-    expect(texts).toContain('建议：待定 · AI 追踪中')
+    expect(texts).toContain('建议：待定')
     const legacyIndex = texts.indexOf(legacyTitle)
     expect(legacyIndex).toBeGreaterThan(-1)
-    expect(texts[legacyIndex + 1]).toBe('建议：待定 · AI 追踪中')
+    expect(texts[legacyIndex + 1]).toBe('建议：待定')
     // 同一张图里，真实 doing 任务仍是「进行中」，两种文案互不覆盖
-    expect(texts).toContain('进行中 · AI 追踪中')
+    expect(texts).toContain('进行中')
   })
 })

@@ -139,7 +139,7 @@ describe('论文推荐页', () => {
     expect(wrapper.text()).toContain('被引 37 次')
 
     const links = wrapper.findAll('.paper-actions a')
-    expect(links.map((item) => item.text())).toEqual(['开放获取全文', 'DOI 链接'])
+    expect(links.map((item) => item.text())).toEqual(['开放获取入口', 'DOI 链接'])
     expect(links[0]?.attributes('href')).toBe('https://example.org/oa.pdf')
     expect(links[1]?.attributes('href')).toBe('https://doi.org/10.1016/j.oceaneng.2024.118000')
   })
@@ -156,7 +156,7 @@ describe('论文推荐页', () => {
 
     expect(links).toHaveLength(1)
     expect(links[0]?.text()).toBe('DOI 链接')
-    expect(wrapper.text()).not.toContain('开放获取全文')
+    expect(wrapper.text()).not.toContain('开放获取入口')
   })
 
   it('两类链接都没有时说明原因，不渲染空按钮', () => {
@@ -172,6 +172,22 @@ describe('论文推荐页', () => {
     expect(wrapper.text()).toContain('这条没有公开链接')
     expect(wrapper.text()).toContain('年份暂无')
     expect(wrapper.text()).toContain('来源暂无')
+  })
+
+  it('外部入口只接受 HTTP(S)，无效地址时保留论文和 DOI', () => {
+    setPapers({ status: 'ready', source: 'openalex', papers: [paper({ openAccessUrl: 'file:///paper.pdf' })] })
+    const wrapper = mount(PapersView)
+    expect(wrapper.findAll('.paper-actions a').map((link) => link.text())).toEqual(['DOI 链接'])
+    expect(wrapper.text()).toContain('Wave height forecasting')
+  })
+
+  it('开放获取入口与 DOI 地址相同时只显示一个链接', () => {
+    setPapers({ status: 'ready', source: 'openalex', papers: [paper({
+      doi: '10.1609/aaai.v35i12.17325',
+      openAccessUrl: 'https://doi.org/10.1609/aaai.v35i12.17325',
+    })] })
+    const wrapper = mount(PapersView)
+    expect(wrapper.findAll('.paper-actions a').map((link) => link.text())).toEqual(['DOI 链接'])
   })
 
   it('降级必须渲染 notice，不能走「没有相关论文」的分支', () => {
@@ -223,7 +239,7 @@ describe('论文推荐页', () => {
     const wrapper = mount(PapersView)
 
     expect(wrapper.text()).toContain('这次没有检索到论文')
-    expect(wrapper.text()).toContain('不是服务故障')
+    expect(wrapper.text()).toContain('检索已完成')
     expect(wrapper.text()).not.toContain('不是「没有相关论文」')
   })
 
@@ -237,6 +253,27 @@ describe('论文推荐页', () => {
     await wrapper.get('#paper-query').setValue('叶绿素重建')
     await wrapper.get('form').trigger('submit')
     expect(mocked.cloud.searchPapers).toHaveBeenLastCalledWith({ query: '叶绿素重建', limit: 5 })
+  })
+
+  it('将被引排序和学科选项发给服务端', async () => {
+    const wrapper = mount(PapersView)
+    await wrapper.get('#paper-query').setValue('transformer AND attention')
+    await wrapper.get('#paper-sort').setValue('citations')
+    await wrapper.get('#paper-field').setValue('computer-science')
+    await wrapper.get('form').trigger('submit')
+    expect(mocked.cloud.searchPapers).toHaveBeenCalledWith({
+      query: 'transformer AND attention', limit: 5, options: { sort: 'citations', field: 'computer-science' },
+    })
+  })
+
+  it('站内检索服务不可用时，保留上一查询并提供可复制的检索提示词', () => {
+    setPapers({
+      status: 'error', query: 'bike sharing demand forecasting',
+      error: { code: 'PAPERS_UPSTREAM_ERROR', message: '论文检索服务暂时不可用，请稍后重试' },
+    })
+    const wrapper = mount(PapersView)
+    expect(wrapper.get<HTMLTextAreaElement>('#cloud-paper-prompt').element.value).toContain('bike sharing demand forecasting')
+    expect(mocked.cloud.searchPapers).not.toHaveBeenCalled()
   })
 
   it('本地项目不发真实检索，说明原因并保留提示词路径', () => {
@@ -277,5 +314,18 @@ describe('论文推荐页', () => {
 
     await wrapper.get('.empty-state button').trigger('click')
     expect(mocked.push).toHaveBeenCalledWith('/')
+  })
+
+  it('本地提示词使用学生填写的方向，不继承云端项目的检索词', async () => {
+    mocked.platform.isCloudSource = false
+    mocked.workbench.current = { projectId: 'local-test', name: '波浪预测' }
+    setPapers({ query: '另一个项目的检索词' })
+    const wrapper = mount(PapersView)
+    const prompt = wrapper.get<HTMLTextAreaElement>('#local-paper-prompt')
+
+    expect(prompt.element.value).not.toContain('另一个项目的检索词')
+    await wrapper.get('#local-paper-query').setValue('时间序列交叉验证')
+    expect(prompt.element.value).toContain('时间序列交叉验证')
+    expect(mocked.cloud.searchPapers).not.toHaveBeenCalled()
   })
 })

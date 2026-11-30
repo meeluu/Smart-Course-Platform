@@ -99,6 +99,15 @@ beforeEach(() => {
 })
 
 describe('加载态流转（契约 29.1）', () => {
+  it('当前检索收到不属于该项目的响应时退出加载态，允许重试', async () => {
+    installRoutes((url) => jsonResponse(papersPayload(url, { projectId: OTHER_PROJECT_ID })))
+    const store = useCloudStore()
+    await store.openProject(PROJECT_ID)
+
+    expect(await store.searchPapers({ query: '波浪预测' })).toMatchObject({ ok: false, code: 'STALE_RESPONSE' })
+    expect(store.papers).toMatchObject({ status: 'error', papers: [], query: '波浪预测' })
+  })
+
   it('未加载 → 加载中 → 成功，并记录方向与 requestId', async () => {
     const gate = deferred<Response>()
     installRoutes(() => gate.promise)

@@ -36,7 +36,7 @@ export function useScrollReveal(route: RouteLocationNormalizedLoaded) {
   }
 
   function observe(): void {
-    if (prefersReduced()) {
+    if (prefersReduced() || typeof IntersectionObserver !== 'function') {
       stop()
       return
     }

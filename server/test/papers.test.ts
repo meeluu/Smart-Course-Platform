@@ -17,7 +17,7 @@ import type { FetchLike } from '../src/advisor/types.js'
  * ----------------------------------------------------------------------------
  * 全部通过注入 fetch 与临时 SQLite 运行，**不发真实 OpenAlex 请求**。
  * 覆盖正常映射、去重/过滤/截断、项目权限、参数校验、超时重试、429 降级、
- * 缺配置 503 与 requestId 重放。
+ * 匿名检索与 requestId 重放。
  */
 
 interface Json {
@@ -69,6 +69,8 @@ async function search(
     requestId?: string
     projectId?: string
     contractVersion?: string
+    sort?: string
+    field?: string
   } = {},
   cookie = user.cookie,
 ): Promise<{ status: number; body: Json }> {
@@ -78,6 +80,8 @@ async function search(
     projectId: overrides.projectId ?? project.projectId,
     query: overrides.query ?? QUERY,
     limit: String(overrides.limit ?? 5),
+    ...(overrides.sort ? { sort: overrides.sort } : {}),
+    ...(overrides.field ? { field: overrides.field } : {}),
   })
   const response = await client.request(`/api/papers/search?${params.toString()}`, { cookie })
   return { status: response.status, body: (await response.json()) as Json }
@@ -85,7 +89,7 @@ async function search(
 
 before(async () => {
   client = await createTestClient({
-    papersConfig: { mailto: OPENALEX_MAILTO, timeoutMs: 50, missing: [] },
+    papersConfig: { mailto: OPENALEX_MAILTO, timeoutMs: 50 },
     papersFetchImpl: fetchImpl,
   })
   user = await registerUser(client, { account: `papers_${Date.now().toString().slice(-10)}` })
@@ -103,9 +107,13 @@ test('正常检索返回规范化论文结果', async () => {
   fetchCalls = []
   responder = async () => openAlexResponse([openAlexWork()])
 
-  const { status, body } = await search({ limit: 2 })
+  const requestId = uuid()
+  const { status, body } = await search({ limit: 2, requestId })
 
   assert.equal(status, 200)
+  assert.equal(body.contractVersion, '3.0')
+  assert.equal(body.requestId, requestId)
+  assert.equal(body.projectId, project.projectId)
   assert.equal(body.source, 'openalex')
   assert.equal(body.notice, null)
   const papers = body.papers as Array<Record<string, unknown>>
@@ -123,9 +131,11 @@ test('正常检索返回规范化论文结果', async () => {
   assert.equal(fetchCalls.length, 1)
   const upstreamUrl = new URL(fetchCalls[0] as string)
   assert.equal(upstreamUrl.origin + upstreamUrl.pathname, 'https://api.openalex.org/works')
-  assert.equal(upstreamUrl.searchParams.get('filter'), `title_and_abstract.search:${QUERY}`)
+  assert.equal(upstreamUrl.searchParams.get('search.title_and_abstract'), QUERY)
+  assert.equal(upstreamUrl.searchParams.get('filter'), null)
   assert.equal(upstreamUrl.searchParams.get('search'), null)
-  assert.equal(upstreamUrl.searchParams.get('per-page'), '2')
+  assert.equal(upstreamUrl.searchParams.get('sort'), 'relevance_score:desc')
+  assert.equal(upstreamUrl.searchParams.get('per-page'), '6')
   assert.equal(upstreamUrl.searchParams.get('mailto'), OPENALEX_MAILTO)
 })
 
@@ -141,25 +151,25 @@ test('检索词只含学生方向，不拼项目名与阶段名', async () => {
 
   assert.equal(status, 200)
   const upstreamUrl = new URL(fetchCalls[0] as string)
-  const filter = upstreamUrl.searchParams.get('filter') ?? ''
-  assert.equal(filter, 'title_and_abstract.search:transformer')
-  assert.ok(!filter.includes('极端风浪分析项目'))
-  assert.ok(!filter.includes(MILESTONE_NAME))
+  assert.equal(upstreamUrl.searchParams.get('search.title_and_abstract'), 'transformer')
+  assert.equal(upstreamUrl.searchParams.get('filter'), null)
   assert.equal(upstreamUrl.searchParams.get('search'), null)
 })
 
-test('query 含冒号与逗号时检索词原样传给上游', async () => {
+test('书目主题中的标点完整进入标题与摘要查询参数', async () => {
   fetchCalls = []
   responder = async () => openAlexResponse([])
 
-  const { status } = await search({ query: 'wave height: forecasting, LSTM' })
+  const query = 'wave height: forecasting, LSTM AND "time series"'
+  const { status, body } = await search({ query })
 
   assert.equal(status, 200)
+  assert.equal(body.source, 'openalex')
+  assert.equal(body.notice, null)
+  assert.deepEqual(body.papers, [])
   const upstreamUrl = new URL(fetchCalls[0] as string)
-  assert.equal(
-    upstreamUrl.searchParams.get('filter'),
-    'title_and_abstract.search:wave height: forecasting, LSTM',
-  )
+  assert.equal(upstreamUrl.searchParams.get('search.title_and_abstract'), query)
+  assert.equal(upstreamUrl.searchParams.get('filter'), null)
 })
 
 test('同 DOI 去重、无标题条目过滤、超过 limit 截断', async () => {
@@ -193,6 +203,27 @@ test('projectId 不属于当前用户返回 404 PROJECT_NOT_FOUND', async () => 
   assert.equal(status, 404)
   assert.equal(body.code, 'PROJECT_NOT_FOUND')
   assert.equal(fetchCalls.length, 0)
+})
+
+test('被引排序和学科过滤交给 OpenAlex，并合并同题同作者的预印本', async () => {
+  fetchCalls = []
+  responder = async () => openAlexResponse([
+    openAlexWork({ id: 'W1', doi: '10.1/main', display_name: 'A Shared Title', cited_by_count: 100,
+      authorships: [{ author: { id: 'A1', display_name: 'Li W.' } }] }),
+    openAlexWork({ id: 'W2', doi: '10.1/preprint', display_name: 'A Shared Title!', cited_by_count: 70,
+      authorships: [{ author: { id: 'A1', display_name: 'Li Wei' } }] }),
+    openAlexWork({ id: 'W3', doi: '10.1/different', display_name: 'A Shared Title', cited_by_count: 50,
+      authorships: [{ author: { id: 'A2', display_name: 'Li W.' } }] }),
+  ])
+  const { status, body } = await search({ limit: 2, sort: 'citations', field: 'computer-science' })
+  assert.equal(status, 200)
+  const url = new URL(fetchCalls[0]!)
+  assert.equal(url.searchParams.get('sort'), 'cited_by_count:desc')
+  assert.equal(url.searchParams.get('filter'), 'topics.field.id:17')
+  assert.deepEqual((body.papers as Array<{ doi: string }>).map((paper) => paper.doi), ['10.1/main', '10.1/different'])
+  assert.equal((await search({ sort: 'newest' })).status, 400)
+  assert.equal((await search({ field: 'unknown' })).status, 400)
+  assert.equal(fetchCalls.length, 1)
 })
 
 test('query 为空 / 超长、limit 越界返回 400 INVALID_INPUT', async () => {
@@ -236,6 +267,22 @@ test('上游超时重试一次后降级为 200 + fallback + 中文 notice', asyn
   assert.equal(fetchCalls.length, 2)
 })
 
+test('已收到响应头但读取正文超时，仍重试一次并返回超时降级', async () => {
+  fetchCalls = []
+  responder = async (_url, init) => new Response(new ReadableStream({
+    start(controller) {
+      init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason), { once: true })
+    },
+  }))
+
+  const { status, body } = await search()
+  assert.equal(status, 200)
+  assert.equal(body.source, 'fallback')
+  assert.deepEqual(body.papers, [])
+  assert.match(String(body.notice), /响应太慢/)
+  assert.equal(fetchCalls.length, 2)
+})
+
 test('上游 429 降级为 200 + fallback + 中文 notice', async () => {
   fetchCalls = []
   responder = async () =>
@@ -259,10 +306,11 @@ test('上游 429 降级为 200 + fallback + 中文 notice', async () => {
   assert.equal(fetchCalls.length, 2)
 })
 
-test('OPENALEX_MAILTO 未配置返回 503 PAPERS_UPSTREAM_ERROR', async () => {
+test('未配置联系邮箱时仍匿名检索，接受最大查询长度和返回条数', async () => {
   fetchCalls = []
+  responder = async () => openAlexResponse([openAlexWork()])
   const missingClient = await createTestClient({
-    papersConfig: { mailto: null, timeoutMs: 50, missing: ['OPENALEX_MAILTO'] },
+    papersConfig: { mailto: null, timeoutMs: 50 },
     papersFetchImpl: fetchImpl,
   })
   try {
@@ -274,19 +322,22 @@ test('OPENALEX_MAILTO 未配置返回 503 PAPERS_UPSTREAM_ERROR', async () => {
       contractVersion: '3.0',
       requestId: uuid(),
       projectId: missingProject.projectId,
-      query: QUERY,
-      limit: '5',
+      query: '字'.repeat(200),
+      limit: '10',
     })
     const response = await missingClient.request(`/api/papers/search?${params.toString()}`, {
       cookie: missingUser.cookie,
     })
     const body = (await response.json()) as Json
 
-    assert.equal(response.status, 503)
-    assert.equal(body.code, 'PAPERS_UPSTREAM_ERROR')
-    assert.equal(body.retryable, true)
-    assert.doesNotMatch(String(body.message), /OPENALEX_MAILTO/)
-    assert.equal(fetchCalls.length, 0)
+    assert.equal(response.status, 200)
+    assert.equal(body.source, 'openalex')
+    assert.equal((body.papers as unknown[]).length, 1)
+    assert.equal(fetchCalls.length, 1)
+    const upstreamUrl = new URL(fetchCalls[0]!)
+    assert.equal(upstreamUrl.searchParams.get('mailto'), null)
+    assert.equal(upstreamUrl.searchParams.get('search.title_and_abstract'), '字'.repeat(200))
+    assert.equal(upstreamUrl.searchParams.get('per-page'), '30')
   } finally {
     await missingClient.close()
   }
@@ -306,7 +357,24 @@ test('同一 requestId 重放不二次调用上游', async () => {
   assert.equal(fetchCalls.length, 1)
 })
 
+test('成功的 requestId 换了检索词后返回 409，保留原结果', async () => {
+  fetchCalls = []
+  responder = async () => openAlexResponse([openAlexWork()])
+  const requestId = uuid()
+  const first = await search({ requestId, query: 'wave height' })
+  assert.equal(first.status, 200)
+
+  const conflicting = await search({ requestId, query: 'tide forecast' })
+  assert.equal(conflicting.status, 409)
+  assert.equal(conflicting.body.code, 'IDEMPOTENCY_CONFLICT')
+  assert.equal(conflicting.body.requestId, requestId)
+  assert.deepEqual(await search({ requestId, query: 'wave height' }), first)
+  assert.equal(fetchCalls.length, 1)
+})
+
 test('CORS：论文 GET 带白名单 Origin 返回 credentials 头，非白名单 403', async () => {
+  fetchCalls = []
+  responder = async () => openAlexResponse([openAlexWork()])
   const params = new URLSearchParams({
     contractVersion: '3.0',
     requestId: uuid(),
@@ -321,6 +389,7 @@ test('CORS：论文 GET 带白名单 Origin 返回 credentials 头，非白名�
   assert.equal(allowed.headers.get('access-control-allow-origin'), ALLOWED_ORIGIN)
   assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true')
   assert.equal(allowed.headers.get('access-control-allow-methods'), 'GET, POST, OPTIONS')
+  assert.equal((await allowed.json() as Json).source, 'openalex')
 
   const preflight = await fetch(`${client.baseUrl}/api/papers/search`, {
     method: 'OPTIONS',
@@ -337,4 +406,5 @@ test('CORS：论文 GET 带白名单 Origin 返回 credentials 头，非白名�
   const denied = await client.request(path, { cookie: user.cookie, origin: 'https://example.com' })
   assert.equal(denied.status, 403)
   assert.equal(denied.headers.get('access-control-allow-origin'), null)
+  assert.equal(fetchCalls.length, 1)
 })

@@ -305,6 +305,7 @@ export interface UnderstandingProviderSegment {
   startLine: number
   endLine: number
   text: string
+  sourceLines?: Array<{ line: number; text: string }>
 }
 
 export interface UnderstandingProviderInput {
@@ -312,6 +313,7 @@ export interface UnderstandingProviderInput {
   materialType: 'md' | 'txt'
   materialVersion: number
   projectName: string | null
+  projectContext?: { goal: string | null; scope: string | null }
   segments: UnderstandingProviderSegment[]
 }
 
@@ -337,10 +339,15 @@ export interface CandidateProviderInput {
  * 建议生成器。mock provider 与将来的真实模型 provider 实现同一个接口。
  * 允许抛错与耗时过长，由服务层负责超时与兜底。
  */
+export interface ChatProviderOutput {
+  answer: unknown
+  segmentIds?: string[]
+}
+
 export interface AdvisorProvider {
   readonly name: string
   generate(request: AdvisorRequest): Promise<ProviderOutput>
-  generateChat?(request: AdvisorChatRequest): Promise<{ answer: unknown }>
+  generateChat?(request: AdvisorChatRequest): Promise<ChatProviderOutput>
   /** v2（M2-A）：材料理解；未实现的 provider 视为 MODEL_UNAVAILABLE */
   generateUnderstanding?(request: UnderstandingProviderInput): Promise<{ draft: unknown }>
   /** v3：阶段候选；未实现的 provider 走规则兜底 */

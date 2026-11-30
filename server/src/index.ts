@@ -50,6 +50,9 @@ import { createV3Runtime, type V3Runtime, type V3RuntimeOptions } from './v3/run
  * 这一层只兜住"provider 没有遵守超时"的异常情况，不是主超时机制。
  */
 const SERVICE_TIMEOUT_MARGIN_MS = 5_000
+const MATERIALS_MODEL_TIMEOUT_MS = 90_000
+const MAX_MATERIALS_MODEL_TIMEOUT_MS = 95_000
+const CHAT_MODEL_TIMEOUT_MS = 85_000
 
 export interface AppDependencies {
   /** 覆盖建议服务，测试用它注入 provider（离线、不发真实请求） */
@@ -106,7 +109,7 @@ function describeAdvisorProvider(): string {
 }
 
 /** 依赖装配的唯一位置：换成别的 provider 只改这里 */
-function createAdvisorProvider(logger: AdvisorLogger): AdvisorProvider {
+function createAdvisorProvider(logger: AdvisorLogger, materialsTimeoutMs: number, chatTimeoutMs: number): AdvisorProvider {
   if (modelConfig.provider === 'mock') {
     return createMockProvider({ mode: readMockProviderMode() })
   }
@@ -114,6 +117,8 @@ function createAdvisorProvider(logger: AdvisorLogger): AdvisorProvider {
   return createOpenAiCompatibleProvider({
     // endpoint 为 null（配置缺失）时，provider 会以 MODEL_NOT_CONFIGURED 失败，由规则兜底接手
     endpoint: modelConfig.endpoint,
+    materialsTimeoutMs,
+    chatTimeoutMs,
     missingEnvNames: modelConfig.missing,
     logger,
   })
@@ -191,7 +196,10 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
   const logger = deps.logger ?? createConsoleLogger('server')
 
   // 同一个 provider 实例同时供建议 / 聊天 / 材料理解使用（替换 provider 只改 createAdvisorProvider）
-  const provider = createAdvisorProvider(logger)
+  const materialsTimeoutMs = Math.min(MAX_MATERIALS_MODEL_TIMEOUT_MS,
+    Math.max(modelConfig.timeoutMs, MATERIALS_MODEL_TIMEOUT_MS))
+  const chatTimeoutMs = Math.max(CHAT_MODEL_TIMEOUT_MS, Math.min(modelConfig.timeoutMs, MAX_MATERIALS_MODEL_TIMEOUT_MS))
+  const provider = createAdvisorProvider(logger, materialsTimeoutMs, chatTimeoutMs)
 
   const advisorService =
     deps.advisorService ??
@@ -199,6 +207,7 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
       provider,
       fallback: createRuleFallback(),
       timeoutMs: modelConfig.timeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
+      chatTimeoutMs: chatTimeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
       logger,
     })
 
@@ -206,7 +215,7 @@ export function createApp(serverConfig: ServerConfig = config, deps: AppDependen
     deps.materialsService ??
     createMaterialsService({
       provider,
-      timeoutMs: modelConfig.timeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
+      timeoutMs: materialsTimeoutMs + SERVICE_TIMEOUT_MARGIN_MS,
       logger,
     })
 

@@ -46,6 +46,10 @@ export const PAPERS_QUERY_MAX_LENGTH = 200
 export const PAPERS_FALLBACK_NOTICE = '论文检索服务暂时不可用，请稍后重试'
 
 export type PapersSource = 'openalex' | 'fallback'
+export interface PapersSearchOptions {
+  sort?: 'relevance' | 'citations'
+  field?: 'all' | 'computer-science' | 'engineering'
+}
 
 /** 契约 29.3：papers[] 单条。字段名与契约一致，不另造 DTO */
 export interface PaperSearchItem {
@@ -76,6 +80,7 @@ export interface PapersSearchInput {
   /** 学生输入的方向，1–200 字；不拼接项目名/阶段名 */
   query: string
   limit?: number
+  options?: PapersSearchOptions
   /**
    * 调用方生成的 UUID。重试同一检索时传回同一个值，服务端据此重放而不重复打上游；
    * 不传则本地生成（仅便于单测与一次性调用）。
@@ -86,7 +91,7 @@ export interface PapersSearchInput {
   fetchImpl?: typeof fetch
 }
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /**
  * 契约 v4.1 §29.2：`query` 长度按 **UTF-16 码元**计（即 JS `string.length`），先 trim 再判。
@@ -95,10 +100,6 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  */
 function queryLengthOf(value: string): number {
   return value.length
-}
-
-function isPapersRequestId(value: string): boolean {
-  return UUID_PATTERN.test(value)
 }
 
 /**
@@ -110,6 +111,7 @@ export function buildPapersSearchQuery(input: {
   query: string
   limit: number
   requestId: string
+  options?: PapersSearchOptions
 }): Record<string, string | number> {
   return {
     projectId: input.projectId,
@@ -117,6 +119,8 @@ export function buildPapersSearchQuery(input: {
     limit: input.limit,
     contractVersion: V3_CONTRACT_VERSION,
     requestId: input.requestId,
+    ...(input.options?.sort && input.options.sort !== 'relevance' ? { sort: input.options.sort } : {}),
+    ...(input.options?.field && input.options.field !== 'all' ? { field: input.options.field } : {}),
   }
 }
 
@@ -241,13 +245,13 @@ export async function searchPapers(input: PapersSearchInput): Promise<PapersSear
   }
 
   const requestId = input.requestId ?? newRequestId()
-  if (!isPapersRequestId(requestId)) {
-    return { ok: false, error: validationError('INVALID_INPUT', 'requestId 必须是 UUID') }
+  if (!UUID_V4_PATTERN.test(requestId)) {
+    return { ok: false, error: validationError('INVALID_INPUT', 'requestId 必须是 UUID v4') }
   }
 
   const raw = await requestV3Raw(PAPERS_SEARCH_PATH, {
     method: 'GET',
-    query: buildPapersSearchQuery({ projectId, query, limit, requestId }),
+    query: buildPapersSearchQuery({ projectId, query, limit, requestId, options: input.options }),
     signal: input.signal,
     timeoutMs: input.timeoutMs,
     fetchImpl: input.fetchImpl,

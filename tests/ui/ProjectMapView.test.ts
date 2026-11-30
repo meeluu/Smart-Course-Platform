@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import type { Pinia } from 'pinia'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Router } from 'vue-router'
 import App from '@/App.vue'
 import ProjectMapView from '@/views/ProjectMapView.vue'
@@ -44,6 +44,31 @@ async function mountMapPage(pinia: Pinia): Promise<{ wrapper: ReturnType<typeof 
 }
 
 describe('顶部导航', () => {
+  it('账号服务尚未返回时可以进入本地工作台', async () => {
+    const { store, pinia } = setupStoreWithPinia()
+    createProject(store, '离线课程项目')
+    const router = createTestRouter()
+    await router.push('/')
+    const { requireLogin } = useAppMode()
+    requireLogin()
+    let finishSessionCheck!: (response: Response) => void
+    const pendingSession = new Promise<Response>((resolve) => { finishSessionCheck = resolve })
+    vi.stubGlobal('fetch', vi.fn(() => pendingSession))
+    const wrapper = mount(App, { global: { plugins: [pinia, router] } })
+    try {
+      const localButton = wrapper.findAll('button').find((button) => button.text() === '不登录，用本地项目')
+      expect(localButton).toBeDefined()
+      await localButton?.trigger('click')
+      expect(wrapper.get('h1').text()).toBe('离线课程项目')
+    } finally {
+      finishSessionCheck(new Response(null, { status: 401 }))
+      await flushPromises()
+      wrapper.unmount()
+      requireLogin()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('按「工作台 / 项目地图 / 论文推荐」排列，并高亮当前页', async () => {
     const { pinia } = setupStoreWithPinia()
     const { wrapper, router } = await mountAppAt('/', pinia)

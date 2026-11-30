@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { usePlatformStore } from '@/stores/platform'
+import { useAppMode } from '@/composables/useAppMode'
 import { useCloudStore } from '@/stores/cloud'
 import { useSessionStore } from '@/stores/session'
 import { useWorkbenchStore } from '@/stores/workbench'
@@ -73,9 +74,28 @@ function seedLocalProject(): void {
 beforeEach(() => {
   setActivePinia(createPinia())
   vi.unstubAllGlobals()
+  useAppMode().requireLogin()
 })
 
 describe('启动会话只初始化一次', () => {
+  it('恢复已有登录时尊重本地模式，直到用户明确切回云端', async () => {
+    installFetch((url) => {
+      if (url.endsWith('/api/auth/me')) return meResponse()
+      if (url.endsWith('/api/projects')) return listResponse()
+      return undefined
+    })
+    const { continueLocally, localMode } = useAppMode()
+    continueLocally()
+    const platform = usePlatformStore()
+
+    await platform.initialize()
+    expect(platform.isAuthenticated).toBe(true)
+    expect(platform.source).toBe('local')
+    platform.useCloudSource()
+    expect(platform.source).toBe('cloud')
+    expect(localMode.value).toBe(false)
+  })
+
   it('并发与重复调用只请求一次 /api/auth/me，并加载云端项目', async () => {
     const fetchMock = installFetch((url) => {
       if (url.endsWith('/api/auth/me')) return meResponse()
@@ -339,8 +359,9 @@ describe('云端项目创建', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('登录后创建成功会刷新项目列表', async () => {
+  it('登录后创建成功立即合并返回项目，切换器不依赖第二次列表请求', async () => {
     let created = false
+    let reads = 0
     installFetch((url, init) => {
       if (url.endsWith('/api/auth/me')) return meResponse()
       if (url.endsWith('/api/projects') && init.method === 'POST') {
@@ -367,7 +388,8 @@ describe('云端项目创建', () => {
         })
       }
       if (url.endsWith('/api/projects')) {
-        return listResponse([makeProjectSummary({ projectId: 'prj_new', name: '新项目' })])
+        reads += 1
+        return listResponse([makeProjectSummary({ projectId: 'prj_existing', name: '已有项目' })])
       }
       return undefined
     })
@@ -380,7 +402,8 @@ describe('云端项目创建', () => {
     expect(result.ok).toBe(true)
     expect(created).toBe(true)
     expect(platform.isCloudSource).toBe(true)
-    expect(platform.cloudProjects.map((item) => item.projectId)).toEqual(['prj_new'])
+    expect(platform.cloudProjects.map((item) => item.projectId)).toEqual(['prj_new', 'prj_existing'])
+    expect(reads).toBe(1)
   })
 })
 

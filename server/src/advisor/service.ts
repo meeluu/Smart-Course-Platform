@@ -10,6 +10,7 @@ import {
   type AdvisorProvider,
   type AdvisorRequest,
   type AdvisorRuntimeErrorCode,
+  type ChatProviderOutput,
   type ProviderOutput,
   type Suggestion,
 } from './types.js'
@@ -46,6 +47,7 @@ export interface AdvisorServiceFailure {
 export type AdvisorServiceResult = AdvisorServiceSuccess | AdvisorServiceFailure
 
 export interface AdvisorServiceOptions {
+  chatTimeoutMs?: number
   provider: AdvisorProvider
   /** 规则兜底。同步函数；抛错即视为兜底失败 */
   fallback: FallbackGenerator
@@ -182,10 +184,12 @@ export function createAdvisorService(options: AdvisorServiceOptions): AdvisorSer
       const providerWithChat = provider.generateChat
       const outcome = providerWithChat === undefined
         ? { ok: false as const, reason: 'MODEL_UNAVAILABLE' as const }
-        : await callChatProvider(providerWithChat.bind(provider), request, timeoutMs)
+        : await callChatProvider(providerWithChat.bind(provider), request, options.chatTimeoutMs ?? timeoutMs)
       if (outcome.ok && typeof outcome.output.answer === 'string') {
         const parsed = request.promptVersion === 'advisor-chat-v3'
-          ? parseChatAnswer(outcome.output.answer)
+          ? outcome.output.segmentIds === undefined
+            ? parseChatAnswer(outcome.output.answer)
+            : { answer: outcome.output.answer, segmentIds: outcome.output.segmentIds }
           : { answer: outcome.output.answer, segmentIds: [] }
         const answer = parsed.answer.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()
         if (answer.length > 0 && answer.length <= LIMITS.answerLength && isHumanizedUserText(answer)) {
@@ -237,10 +241,10 @@ async function callProvider(
 }
 
 async function callChatProvider(
-  generate: (request: AdvisorChatRequest) => Promise<{ answer: unknown }>,
+  generate: (request: AdvisorChatRequest) => Promise<ChatProviderOutput>,
   request: AdvisorChatRequest,
   timeoutMs: number,
-): Promise<{ ok: true; output: { answer: unknown } } | { ok: false; reason: AdvisorFallbackReason }> {
+): Promise<{ ok: true; output: ChatProviderOutput } | { ok: false; reason: AdvisorFallbackReason }> {
   let timer: NodeJS.Timeout | undefined
   try {
     const timeout = new Promise<never>((_resolve, reject) => { const handle = setTimeout(() => reject(new ProviderTimeoutError()), timeoutMs); handle.unref(); timer = handle })

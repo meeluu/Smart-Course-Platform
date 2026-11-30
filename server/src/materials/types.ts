@@ -128,6 +128,7 @@ export interface UnderstandingSegmentInput {
   startLine: number
   endLine: number
   text: string
+  sourceLines?: Array<{ line: number; text: string }>
 }
 
 export interface UnderstandingMaterialInput {
@@ -144,6 +145,7 @@ export interface MaterialsUnderstandingInput {
   projectRevision: number
   projectName: string | null
   promptVersion: string
+  projectContext?: { goal: string | null; scope: string | null }
   material: UnderstandingMaterialInput
 }
 
@@ -154,6 +156,7 @@ export interface MaterialsUnderstandingV3Input {
   projectRevision: number
   projectName: string | null
   promptVersion: string
+  projectContext?: MaterialsUnderstandingInput['projectContext']
   materials: UnderstandingMaterialInput[]
 }
 
@@ -166,6 +169,7 @@ export interface MaterialSourceRef {
   segmentId: string
   startLine: number
   endLine: number
+  quote?: string
 }
 
 export interface DraftItem {

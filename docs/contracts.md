@@ -250,7 +250,7 @@ type ActionResult<T> =
 | Method / 头 | `POST`，`Content-Type: application/json`（`charset=utf-8`） |
 | 鉴权 | MVP 无账号，**不带** Cookie、不带自定义 token；当前部署使用生产来源白名单，IP 限流暂未启用 |
 | 请求体上限 | 256 KB，超出返回 400 `INVALID_INPUT` |
-| 连接超时 | 当前前端适配层为 20 秒；服务端 provider 为 20 秒，服务层安全网为 25 秒。目标前端单次请求为 30 秒，见 7.5 的待修正项 |
+| 连接超时 | 前端适配层默认 30 秒；服务端 provider 默认 20 秒，服务层安全网默认 25 秒。材料生成的专用时限见 7.5 |
 | 重试 | 适配层最多自动重试 1 次，仅限 `retryable: true` 的失败，退避 1 秒 |
 
 ### 4.1 请求字段
@@ -743,7 +743,7 @@ Content-Type: application/json
 | 请求头 | `Content-Type`、`X-Request-Id`；V2 建议/材料不带 Cookie，`Access-Control-Allow-Credentials` 关闭；`POST /api/advisor/chat` 与 V3 接口启用 Cookie，必须为 `true` |
 | 缓存 | API 响应禁止公共边缘缓存（`Cache-Control: no-store`）；当前未实现服务端建议缓存，`cached` 固定为 `false` |
 | 限流 | 当前部署尚未启用 IP 限流；`RATE_LIMITED` 保留为契约错误码，启用限流后才返回 |
-| 预算 | 单日调用上限与单次 token 上限尚未在本轮部署中启用；启用后超限应走 `fallback`，不返回 5xx 给前端 |
+| 预算 | DeepSeek 原生 JSON 请求的单次生成 token 上限见 7.6；单日调用上限尚未启用 |
 
 > v2 新增的 `POST /api/materials`、`POST /api/materials/understanding` 路径沿用本节 CORS 策略（同一份白名单与预检处理），不新增第二套跨域规则。
 >
@@ -753,11 +753,16 @@ Content-Type: application/json
 
 | 层 | 值 | 说明 |
 | --- | --- | --- |
-| 前端适配层（当前实现） | 20 秒 | 超时按 `NETWORK_ERROR` 处理 → `local-rule` |
-| 服务端 provider | 20 秒 | provider 超时 → 服务端规则兜底（`fallbackReason: MODEL_TIMEOUT`） |
-| 服务层安全网（当前实现） | 25 秒 | 仅兜住 provider 未遵守超时的异常情况 |
-| 目标前端单次请求 | 30 秒，待实现 | 比服务层安全网多 5 秒，给服务端规则兜底和响应传输留时间；当前 20 秒可能先触发 `local-rule`，收不到服务端 `fallback` |
-| 反向代理 / Cloudflare | 至少 35 秒，待核验 | 代理早于服务端结束会导致前端收到网络/5xx，而不是契约响应；可重试时前端最多发两次请求，每次各自计时 |
+| 前端适配层 | 默认 30 秒，顾问聊天与材料生成 105 秒 | 材料上传、读取、确认沿用常规时限 |
+| 服务端 provider | 默认 20 秒，顾问聊天 85–95 秒，材料生成 90–95 秒 | 一次生成与其空白重试共享同一个截止时间。超时走服务端规则兜底（`fallbackReason: MODEL_TIMEOUT`） |
+| 服务层安全网 | provider 时限加 5 秒 | 仅兜住 provider 未遵守超时的异常情况 |
+| 反向代理 | 应覆盖使用的客户端请求时限 | 代理过早结束时，客户端会收到网络或网关错误 |
+
+### 7.6 DeepSeek Chat Completions
+
+官方 DeepSeek 端点的建议、材料理解、阶段候选和云端 v3 顾问聊天使用 `response_format: { type: "json_object" }`。每种提示词包含 JSON 字样和一个有效的对象示例。建议、阶段候选和云端聊天的 `max_tokens` 为 8192，材料理解为 16384。原生模式只解析完整的 JSON 对象，业务字段、引用和确认权限仍由服务端校验。空白且正常结束的响应在原截止时间内重试一次。截断、内容过滤或重试仍为空时进入现有安全兜底。日志只记录错误类别、状态或长度。
+
+官方端点的思考请求统一使用 `thinking.type=enabled` 和 `reasoning_effort=high`。云端顾问的 JSON 包含 `answer` 和 `segmentIds`，平台只展示答案正文和经过校验的材料引用。多轮聊天按原始角色回传历史消息和当前问题，本平台的常规请求没有声明工具，历史只保存可见消息。旧版纯文本聊天和其他兼容端点沿用各自的模型输出处理。 [JSON Output](https://api-docs.deepseek.com/zh-cn/guides/json_mode/) [思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) [多轮对话](https://api-docs.deepseek.com/zh-cn/guides/multi_round_chat/)
 
 ---
 
@@ -1137,7 +1142,7 @@ MaterialSourceRef：
 | 单份材料大小 | 1,048,576 字节（1 MB，按解码后字节数） |
 | 单段长度 | ≤ 2,000 字 |
 | 理解片段数 / 合计 | ≤ 100 条 / ≤ 24,000 字 |
-| 模型调用超时 | 20 秒，安全网 25 秒（沿用 7.5） |
+| 模型调用超时 | 90–95 秒，服务层额外留 5 秒（见 7.5） |
 | 重试 | 适配层最多自动重试 1 次，仅 `retryable: true`（沿用 4.0） |
 
 ### 15.5 兼容性
@@ -3867,7 +3872,7 @@ v3 规则：
 | `REGISTER_REJECTED` | 409 | false | 重复注册、邀请码错误、账号不可用 | 注册未完成，请检查用户名、密码和邀请码 |
 | `FORBIDDEN_ORIGIN` | 403 | false | 写请求 Origin 缺失或不在白名单 | 请求来源不受信任 |
 | `RATE_LIMITED` | 429 | true | 登录/注册/写接口触发频率限制 | 尝试次数过多，请稍后再试 |
-| `PAPERS_UPSTREAM_ERROR` | 503 | true | 论文检索上游超时 / 5xx / 未配置 `OPENALEX_MAILTO` | 论文检索暂不可用，请稍后重试 |
+| `PAPERS_UPSTREAM_ERROR` | 503 | true | 兼容旧版服务的配置错误 | 论文检索暂不可用，请稍后重试 |
 | `PROJECT_NOT_FOUND` | 404 | false | 项目不存在或不属于当前用户 | 项目不存在或无权访问 |
 | `PROJECT_ARCHIVED` | 409 | false | 对归档项目执行领域写操作（项目 restore/delete 除外） | 项目已归档，请先恢复再编辑 |
 | `RESOURCE_NOT_FOUND` | 404 | false | 阶段/任务/证据/材料/进展/聊天不存在或不属于当前用户 | 请求的内容不存在或无权访问 |
@@ -4006,7 +4011,6 @@ v3 规则：
 
 本 PR 不实现，也不在本契约中承诺：
 
-- 教师端、教师批注、班级总览；
 - 多人实时协作、成员邀请、角色管理；
 - CSV/XLSX/PDF/DOCX/ZIP 解析；
 - 邮箱、短信、社交登录、密码找回；
@@ -4079,9 +4083,9 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 
 ### 29.1 设计约定
 
-1. **论文只能来自真实检索**：服务端代理 OpenAlex（免费、无需 Key），前端不直连；
+1. **论文来自真实检索**。前端调用本平台后端，由后端代理支持匿名基础查询的 OpenAlex。 [OpenAlex API 认证说明](https://help.openalex.org/api/authentication/)
 2. **模型不生成论文**：标题、作者、DOI、链接全部来自上游；本阶段没有“推荐理由”字段（V6 预留）；
-3. 请求必须带联系邮箱（`OPENALEX_MAILTO`）进入 OpenAlex 礼貌池；未配置时返回 503 `PAPERS_UPSTREAM_ERROR`；
+3. `OPENALEX_MAILTO` 是可选的上游联系邮箱。留空时服务端使用匿名查询。
 4. 上游超时 / 5xx / 限流 → **200 + `source: "fallback"` + 中文 `notice` + 空数组**，与 AI 建议的降级策略一致；
 5. 学生填写的检索方向（`query`）进入服务端访问日志；**不记项目名、阶段名或学生正文**——已评审确认可接受；
 6. **并发与幂等**（v4.1 补）：前端对同一项目发起新检索时可中止/丢弃旧响应（"后发者接管"），服务端无感知；但每次新检索必须使用**新的 `requestId`**——复用已成功的 `requestId` 且参数变化会返回 409 `IDEMPOTENCY_CONFLICT`。用户主动重试按新检索处理，降级响应不写入幂等记录。
@@ -4093,12 +4097,14 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 | `projectId` | Query | string | 是 | 项目归属，权限校验与日志用 |
 | `query` | Query | string | 是 | 学生输入方向，1–200 字；长度按 **UTF-16 码元**计（即 JS `string.length`），先 trim 再判（v4.1 明确口径） |
 | `limit` | Query | number | 否 | 默认 5，最大 10 |
+| `sort` | Query | string | 否 | `relevance`（默认）或 `citations` |
+| `field` | Query | string | 否 | `all`（默认）、`computer-science` 或 `engineering`，按 OpenAlex 主题所属学科筛选 |
 | `contractVersion` | Query | string | 是 | 必须为 `3.0` |
-| `requestId` | Query | string | 是 | UUID |
+| `requestId` | Query | string | 是 | UUID v4 |
 
-**上游检索词只取 `query`**：服务端用 `filter=title_and_abstract.search:<query>` 检索 OpenAlex 的标题与摘要，不做全文匹配。
+**上游检索词只取 `query`**。服务端使用 OpenAlex 的 `search.title_and_abstract` 参数匹配标题与摘要。
 项目名与当前阶段名只用于项目归属校验和前端上下文展示，**不参与上游检索**。原因是中文项目名 / 阶段名拼进 `fulltext.search` 后会主导匹配、淹没学生填写的技术词（V5 生产实测：单独检索 `transformer` 命中 138 万余条相关论文，拼上中文项目名后仅剩 91 条且多为无关中文论文）。
-客户端不得附带 `projectName` / `currentMilestone` 等字段；`query` 中的冒号、逗号与 `AND` 等字符由 `URLSearchParams` 编码后传入，不参与 filter 语法解析。
+客户端只传本节定义的字段。`query` 通过 `URLSearchParams` 编码并作为单独参数发送，保留标点和 OpenAlex 支持的布尔语法。
 
 ### 29.3 响应
 
@@ -4123,7 +4129,7 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 }
 ```
 
-`papers[]` 上限 10 条，按相关度排序；服务端按 DOI 去重、过滤无标题条目。
+`papers[]` 上限 10 条，保留所选上游排序。服务端过滤无标题条目，并按 DOI、OpenAlex 作品 ID 或规范化标题及第一作者合并明显重复的论文版本。缺少第一作者 ID 时用作者名比较。返回的被引量来自所展示的版本。
 
 字段可空性（v4.1 补，与服务端实现一致）：
 
@@ -4142,14 +4148,14 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 | 场景 | 行为 |
 | --- | --- |
 | `projectId` 不属于当前用户 | 404 `PROJECT_NOT_FOUND` |
-| `query` 为空或超长、`limit` 越界 | 400 `INVALID_INPUT` |
+| `query` 为空或超长、`limit` 越界、`sort` 或 `field` 非法 | 400 `INVALID_INPUT` |
 | OpenAlex 超时 / 5xx / 限流 | 200 + `source: "fallback"` + 中文 `notice` + 空数组 |
-| `OPENALEX_MAILTO` 未配置 | 503 `PAPERS_UPSTREAM_ERROR` |
+| `OPENALEX_MAILTO` 未配置 | 使用匿名查询，仍按上游结果返回 |
 | 同一 `requestId` 重放 | 返回同一结果，不重复打上游 |
 
 补充规则（v4.1 补）：
 
-- **503 不自动重试**：`PAPERS_UPSTREAM_ERROR` 仅在 `OPENALEX_MAILTO` 未配置（服务端配置缺失）时发生，客户端重试不会自愈，应提示稍后再试或联系负责人；`retryAfterSeconds` 恒为 `null`，属预留字段；
+- 旧版后端可能返回 `503 PAPERS_UPSTREAM_ERROR`，客户端继续识别此错误。`retryAfterSeconds` 恒为 `null`，属预留字段。
 - **`notice` 必非空**：`source: "fallback"` 时服务端保证 `notice` 为非空中文（超时/上游/限流/无效响应四种原因均有映射）；前端可保留本地兜底文案作为防御，但正常路径以 `notice` 为准；
 - **重放不带 `replayed` 标志**：本接口为 GET 读语义，`requestId` 重放时返回与首次完全相同的响应体，响应中**没有** `replayed` 字段（区别于 V3 写接口的通用成功响应 §20.3）。
 
@@ -4157,7 +4163,7 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 
 | 变量 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `OPENALEX_MAILTO` | 论文检索开启时必填 | 无 | 联系邮箱，进入 OpenAlex 礼貌池 |
+| `OPENALEX_MAILTO` | 否 | 无 | 上游请求联系邮箱。留空时使用匿名查询 |
 | `OPENALEX_TIMEOUT_MS` | 否 | 8000 | 上游超时，超过即降级 |
 
 **不按项目缓存结果**（已评审确认：5–20 人规模下避免陈旧）。
@@ -4210,6 +4216,8 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 ### 云端材料首次生成要点
 
 `POST /api/projects/{projectId}/materials/{materialId}/understanding/generate` 接收 V3 写信封和 `materialVersion`；只允许项目所有者操作当前、已解析且未归档的材料。服务端取其原文片段生成待确认条目，成功返回 `data: { added, notice }`。生成不会覆盖已编辑、已确认或已移除的同源要点。生成期间项目版本变化则返回 409，旧结果不入库。学生经确认接口确认后，要点来源才进入顾问上下文。
+
+保留原始正文的材料使用逐行引用。服务端对照原文检查片段、行号和逐字摘录，事实类要点直接采用通过检查的摘录。待确认问题结合项目目标和范围生成，需附上原文依据。读取条目时，精确来源的 `startLine` 和 `endLine` 相同，`quote` 为摘录。历史条目和缺少原始正文的旧材料继续显示原有来源范围。
 
 ### 31.1 `POST /api/materials/understanding-v3`
 

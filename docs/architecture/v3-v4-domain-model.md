@@ -14,11 +14,10 @@
 1. 用户、项目、阶段、任务、证据、材料、进展、疑问和聊天有稳定的所属关系；
 2. 所有写操作有版本号、幂等键和过期响应规则；
 3. 用户之间、项目之间不能互相读取或串联数据；
-4. 当前只支持学生个人项目，但数据模型为教师端和多人协作保留扩展位，不把临时结构固化。
+4. 当前只支持学生个人项目，数据模型为多人协作保留扩展位。
 
 本阶段明确不做：
 
-- 教师端、教师批注、班级总览；
 - 多人实时协作、成员邀请和角色权限界面；
 - CSV、XLSX、PDF、DOCX、ZIP 正文解析；
 - 服务端项目模板自动注入；
@@ -222,7 +221,7 @@ activeMilestoneId（可空）
 
 删除规则：本阶段不提供自助删除；管理员可将 `status` 置为 `disabled`。禁用后所有会话立即失效，项目数据保留，便于恢复。用户表不做级联物理删除。
 
-未来扩展：`role` 和独立的 `ProjectMember` 表预留；本阶段不暴露教师端接口。
+未来扩展：预留独立的 `ProjectMember` 表及成员角色。
 
 #### 4.1.1 Session（登录会话）
 
@@ -860,7 +859,6 @@ progress = total = 0 ? 0 : floor(done * 100 / total)
 
 | 扩展 | 预留 | 约束 |
 | --- | --- | --- |
-| 教师端 | `User.role`、`Project.classId`（暂不暴露） | 教师只能通过新增只读接口查看，不改变学生项目所有权 |
 | 多人协作 | `ProjectMember(projectId,userId,role)`、`Task.assigneeUserId` | `ownerUserId` 始终是权限根；成员角色 `owner/editor/viewer` |
 | 项目共享 | `Project.visibility` | 本阶段固定 `private`；启用 `shared` 时必须重新评审权限与审计 |
 | 更多材料格式 | `Material.type`、`status` | 新增格式必须走白名单、解析器、来源定位和确认门禁 |

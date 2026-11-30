@@ -39,6 +39,7 @@ const mocked = vi.hoisted(() => ({
     archiveMaterial: vi.fn(async () => ({ ok: true, data: {} })),
     restoreMaterial: vi.fn(async () => ({ ok: true, data: {} })),
     reparseMaterial: vi.fn(async () => ({ ok: true, data: {} })),
+    changeMaterialUnderstanding: vi.fn<(id: string, input: unknown) => Promise<{ ok: false; code: string; message: string }>>(),
   },
 }))
 
@@ -93,6 +94,21 @@ describe('CloudMaterialsPanel', () => {
     expect(wrapper.text()).toContain('还没有材料')
   })
 
+  it('材料可读而生成接口返回 404 时，解释受影响的是要点生成', async () => {
+    mocked.cloud.materials = [material]
+    mocked.cloud.cachedSegments.mockReturnValue([
+      { segmentId: 'seg_1', index: 0, startLine: 1, endLine: 1, text: '可继续阅读的材料正文', charCount: 10 },
+    ])
+    mocked.cloud.changeMaterialUnderstanding.mockResolvedValue({
+      ok: false, code: 'RESOURCE_NOT_FOUND', message: '请求的资源不存在或已被删除',
+    })
+    const wrapper = mount(CloudMaterialsPanel)
+    await wrapper.get('.material-main').trigger('click')
+    await wrapper.findAll('button').find((button) => button.text() === '生成材料要点')?.trigger('click')
+    expect(wrapper.get('[role="alert"]').text()).toContain('材料要点暂时无法生成')
+    expect(wrapper.text()).toContain('可继续阅读的材料正文')
+  })
+
   it('列出材料并在点开时读取片段与理解内容', async () => {
     mocked.cloud.materials = [material]
     const wrapper = mount(CloudMaterialsPanel)
@@ -107,9 +123,12 @@ describe('CloudMaterialsPanel', () => {
       {
         itemId: 'item_1',
         kind: 'goalCandidates',
-        text: '把分辨率缺口写成待确认事项',
+        text: '对比 **ALS** 与 `StandardScaler` <img src=x>',
         originalText: null,
-        sources: [{ segmentId: 'seg_1', startLine: 1, endLine: 4 }],
+        sources: [
+          { segmentId: 'seg_1', startLine: 1, endLine: 4 },
+          { segmentId: 'seg_1', startLine: 3, endLine: 3, quote: '分辨率由实验设置决定' },
+        ],
         status: 'confirmed',
         revision: 1,
         confirmedAt: '2026-10-22T02:10:00.000Z',
@@ -127,7 +146,13 @@ describe('CloudMaterialsPanel', () => {
     expect(mocked.cloud.loadMaterialUnderstanding).toHaveBeenCalledWith('mat_1', { version: 2, forceRefresh: false })
     expect(wrapper.text()).toContain('项目目标')
     expect(wrapper.text()).toContain('已确认')
-    expect(wrapper.text()).toContain('来自：第 1–4 行')
+    expect(wrapper.text()).toContain('来源片段第 1–4 行')
+    expect(wrapper.text()).toContain('原文第 3 行')
+    expect(wrapper.get('.understanding-sources q').text()).toBe('分辨率由实验设置决定')
+    expect(wrapper.get('.understanding-text strong').text()).toBe('ALS')
+    expect(wrapper.get('.understanding-text code').text()).toBe('StandardScaler')
+    expect(wrapper.find('.understanding-text img').exists()).toBe(false)
+    expect(wrapper.get('.understanding-text').text()).toContain('<img src=x>')
   })
 
   it('上传只发 name 与 base64，成功后给出「需逐条确认」的说明', async () => {

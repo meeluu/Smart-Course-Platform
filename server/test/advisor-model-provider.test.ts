@@ -167,6 +167,8 @@ test('按完整 URL 发请求，带上 Authorization 与规定请求体', async 
   }
   assert.equal(body.model, 'demo-model')
   assert.equal(body.temperature, 0.2)
+  assert.equal('thinking' in body, false)
+  assert.equal('reasoning_effort' in body, false)
   assert.equal(body.messages.length, 2)
   assert.equal(body.messages[0].role, 'system')
   assert.match(body.messages[0].content, /JSON/)
@@ -177,6 +179,25 @@ test('按完整 URL 发请求，带上 Authorization 与规定请求体', async 
   assert.match(body.messages[1].content, /dbt_1/)
 
   assert.deepEqual(output.suggestions, [validSuggestion])
+})
+
+test('DeepSeek 官方端点显式开启 high 思考，只读取最终输出', async () => {
+  const { calls, fetchImpl } = recordingFetch(() => jsonResponse({
+    choices: [{ message: { reasoning_content: '内部思考', content: JSON.stringify({ suggestions: [validSuggestion] }) } }],
+  }))
+  const provider = createOpenAiCompatibleProvider({
+    endpoint: endpointWith({ url: 'https://api.deepseek.com/chat/completions', model: 'deepseek-flash' }), fetchImpl,
+  })
+
+  const output = await provider.generate(request)
+
+  const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>
+  assert.deepEqual(body.thinking, { type: 'enabled' })
+  assert.equal(body.reasoning_effort, 'high')
+  assert.deepEqual(body.response_format, { type: 'json_object' })
+  assert.equal(body.max_tokens, 8_192)
+  assert.equal('temperature' in body, false)
+  assert.deepEqual(output, { suggestions: [validSuggestion] })
 })
 
 test('聊天 provider 发送项目状态、历史和问题，并返回纯文本答案', async () => {
@@ -193,6 +214,73 @@ test('聊天 provider 发送项目状态、历史和问题，并返回纯文本�
   assert.match(combined, /prj_1/)
   assert.match(combined, /之前的问题/)
   assert.match(combined, /下一步是什么/)
+})
+
+test('DeepSeek 云端顾问用单个 JSON 对象返回正文和引用，保留多轮消息角色', async () => {
+  const { calls, fetchImpl } = recordingFetch(() => jsonResponse(contentPayload(JSON.stringify({
+    answer: '先核对已确认的观测字段。', segmentIds: ['m1:seg_1'],
+  }))))
+  const provider = createOpenAiCompatibleProvider({
+    endpoint: endpointWith({ url: 'https://api.deepseek.com/chat/completions' }), fetchImpl,
+  })
+  const chatRequest: AdvisorChatRequest = {
+    requestId: 'chat_json', projectId: 'prj_1', projectRevision: 2, projectName: '测试项目', currentMilestone: '验证',
+    tasks: [], evidence: [], doubts: [], question: '接下来呢？', promptVersion: 'advisor-chat-v3',
+    chatHistory: [{ role: 'user', text: '上一个问题' }, { role: 'assistant', text: '上一个答案' }],
+  }
+  const service = createAdvisorService({ provider, fallback: createRuleFallback() })
+  assert.deepEqual(await service.chat(chatRequest), {
+    ok: true, source: 'model', fallbackReason: null, answer: '先核对已确认的观测字段。', segmentIds: ['m1:seg_1'],
+  })
+  const { messages, response_format } = JSON.parse(String(calls[0].init.body))
+  assert.deepEqual(response_format, { type: 'json_object' })
+  assert.match(messages[0].content, /JSON 对象/)
+  assert.equal(messages[1].role, 'user')
+  assert.match(messages[1].content, /当前项目阶段化状态[\s\S]+上一个问题$/)
+  assert.deepEqual(messages.slice(-2), [
+    { role: 'assistant', content: '上一个答案' },
+    { role: 'user', content: '接下来呢？' },
+  ])
+})
+
+test('DeepSeek 阶段候选遇到 stop 和纯空白时只重试一次，仍使用同一超时信号', async () => {
+  let attempts = 0
+  const { calls, fetchImpl } = recordingFetch(() => {
+    attempts += 1
+    return jsonResponse(attempts === 1
+      ? { choices: [{ finish_reason: 'stop', message: { content: '   ', reasoning_content: '不可当作最终输出' } }] }
+      : contentPayload('{"candidates":[{"name":"数据核对"}]}'))
+  })
+  const provider = createOpenAiCompatibleProvider({
+    endpoint: endpointWith({ url: 'https://api.deepseek.com/chat/completions' }), fetchImpl,
+  })
+  assert.deepEqual(await provider.generateCandidates?.({
+    projectName: '测试项目', focus: null, maxCandidates: 1, confirmedMaterials: [],
+  }), { candidates: [{ name: '数据核对' }] })
+  assert.equal(calls.length, 2)
+  const first = JSON.parse(String(calls[0].init.body))
+  const second = JSON.parse(String(calls[1].init.body))
+  assert.deepEqual(first.response_format, { type: 'json_object' })
+  assert.deepEqual(second.response_format, first.response_format)
+  assert.match(second.messages[0].content, /非空/)
+  assert.equal(calls[0].init.signal, calls[1].init.signal)
+})
+
+test('DeepSeek 拒绝被截断的 JSON、带围栏的 JSON 以及连续两次空回答', async () => {
+  for (const [content, finishReason, expectedCalls] of [
+    ['{"suggestions":[]}', 'length', 1],
+    ['```json\n{"suggestions":[]}\n```', 'stop', 1],
+    ['   ', 'stop', 2],
+  ] as const) {
+    const { calls, fetchImpl } = recordingFetch(() =>
+      jsonResponse({ choices: [{ finish_reason: finishReason, message: { content } }] }),
+    )
+    const provider = createOpenAiCompatibleProvider({
+      endpoint: endpointWith({ url: 'https://api.deepseek.com/chat/completions' }), fetchImpl,
+    })
+    await expectProviderError(() => provider.generate(request), 'INVALID_MODEL_OUTPUT')
+    assert.equal(calls.length, expectedCalls)
+  }
 })
 
 test('URL 原样使用，不自行拼接 /v1/chat/completions 之类的路径', async () => {
@@ -338,6 +426,48 @@ test('超时 → MODEL_TIMEOUT（AbortController 中断请求）', async () => {
   const error = await expectProviderError(() => provider.generate(request), 'MODEL_TIMEOUT')
   assert.equal(aborted, true)
   assert.match(error.message, /20/)
+})
+
+test('材料理解使用独立等待时间并保留 DeepSeek 思考模式', async () => {
+  const { calls, fetchImpl } = recordingFetch(({ init }) => new Promise<Response>((_resolve, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+  }))
+  const provider = createOpenAiCompatibleProvider({
+    endpoint: endpointWith({ url: 'https://api.deepseek.com/chat/completions', timeoutMs: 20 }),
+    materialsTimeoutMs: 50,
+    fetchImpl,
+  })
+  assert.ok(provider.generateUnderstanding)
+  const error = await expectProviderError(() => provider.generateUnderstanding!({
+    materialName: '材料.md', materialType: 'md', materialVersion: 1, projectName: null, segments: [],
+  }), 'MODEL_TIMEOUT')
+  assert.match(error.message, /50/)
+  const body = JSON.parse(String(calls[0].init.body)) as Record<string, unknown>
+  assert.deepEqual(body.thinking, { type: 'enabled' })
+  assert.equal(body.reasoning_effort, 'high')
+  assert.deepEqual(body.response_format, { type: 'json_object' })
+  assert.equal(body.max_tokens, 16_384)
+})
+
+test('顾问聊天与建议使用各自的超时时限', async () => {
+  const delayedChat: FetchLike = (_url, init) => new Promise<Response>((resolve, reject) => {
+    const response = setTimeout(() => resolve(jsonResponse(contentPayload('先核对播放日志。'))), 35)
+    init.signal?.addEventListener('abort', () => {
+      clearTimeout(response)
+      reject(new Error('aborted'))
+    })
+  })
+  const provider = createOpenAiCompatibleProvider({
+    endpoint: endpointWith({ timeoutMs: 10 }), chatTimeoutMs: 100, fetchImpl: delayedChat,
+  })
+  const service = createAdvisorService({
+    provider, fallback: createRuleFallback(), timeoutMs: 20, chatTimeoutMs: 150,
+  })
+  const result = await service.chat({
+    ...request, promptVersion: 'advisor-chat-v1', question: '先做什么？', chatHistory: [],
+  })
+  assert.equal(result.ok && result.source, 'model')
+  await expectProviderError(() => provider.generate(request), 'MODEL_TIMEOUT')
 })
 
 /* ---------------------------------------------------- 7. 缺少配置 */

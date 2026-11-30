@@ -127,7 +127,7 @@ test('invalid content still returns INVALID_MODEL_OUTPUT', async () => {
   })
 })
 
-test('parse failure warns with preview and length', async () => {
+test('解析失败只记录长度，日志不包含模型正文', async () => {
   const content = `模型说明：${'x'.repeat(200)}`
   const { entries, logger } = recordingLogger()
   const provider = providerFor(content, logger)
@@ -138,10 +138,9 @@ test('parse failure warns with preview and length', async () => {
   })
 
   const logged = entries.join('\n')
-  assert.match(logged, /模型返回的 content 不是合法 JSON/)
+  assert.match(logged, /模型最终回答不符合 JSON 格式/)
   assert.match(logged, new RegExp(`"contentLength":${content.length}`))
-  assert.match(logged, /"contentPreview":"模型说明：x{100}/)
-  assert.doesNotMatch(logged, /x{121}/)
+  assert.doesNotMatch(logged, /模型说明|contentPreview/)
 })
 
 test('materials understanding uses the same JSON extractor', async () => {

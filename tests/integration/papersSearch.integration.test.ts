@@ -4,24 +4,16 @@
  * 背景：PR #42 已把 `GET /api/papers/search` 合入 main，但第一批只交付了 mock 单测。
  * 本文件补上「前端 client ↔ 真实后端」的确定性往返，覆盖契约第 29 节的失败路径。
  *
- * 只跑**不依赖外网**的路径（本地后端故意不配置 OPENALEX_MAILTO）：
- *   1. 未配置 OPENALEX_MAILTO → 503 `PAPERS_UPSTREAM_ERROR`；
- *   2. query 越界 / 缺失参数 / limit 越界 → 400 `INVALID_INPUT`；
- *   3. 跨用户项目 → 404 `PROJECT_NOT_FOUND`；
- *   4. 契约版本与错误信封字段形状。
+ * 仅验证上游调用前的参数、会话和项目归属检查，因此不依赖外网。
  *
- * **明确标注**：真实 OpenAlex 命中（`source: "openalex"`）、上游超时/5xx 触发的
- * `200 + source: "fallback"`，都属于**人工验收范围**，不在本自动套件内——它们要么依赖
- * 外网，要么依赖上游故障注入，跑进 CI 只会变成不可判定的用例。
+ * OpenAlex 的真实搜索语义由外部验收核对。正常响应与故障降级由后端测试注入上游响应覆盖。
  *
- * 与环境变量的关系：`OPENALEX_MAILTO` 是**后端进程**的环境变量，不是前端 harness 的输入，
- * 因此 `tests/support/v3LocalHarness.ts` 无需修改；本套件只要求后端启动时不要设置它。
  * 运行方式见 docs/integration-v3-local.md 第 4 节。
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { usePlatformStore } from '@/stores/platform'
-import { logoutAccount } from '@/services/authApi'
+import { fetchCurrentUser, loginAccount, logoutAccount } from '@/services/authApi'
 import { PAPERS_SEARCH_PATH, searchPapers } from '@/services/papersApi'
 import {
   HAS_INVITE_CODE,
@@ -99,8 +91,8 @@ async function registerAccount(account: string): Promise<void> {
     }),
   })
   expect(response.status, `注册失败：HTTP ${response.status}`).toBeLessThan(300)
-  must(await platform.initialize(), `初始化会话（${account}）`)
-  expect(platform.authStatus).toBe('authenticated')
+  const session = must(await fetchCurrentUser(), '核对新注册账号的 Cookie 会话')
+  expect(session.data.user.account).toBe(account)
 }
 
 describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网）', () => {
@@ -110,12 +102,13 @@ describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网�
     platform = usePlatformStore()
 
     await registerAccount(TEST_ACCOUNT)
+    must(await platform.initialize(), '初始化项目所有者会话')
     const created = must(
       await platform.createCloudProject({
         name: `[${TEST_MARKER}] papers v5`,
         profile: {
           goal: '验证论文检索接口的真实失败路径',
-          expectedOutcome: '503 / 400 / 404 与错误信封形状可断言',
+          expectedOutcome: '400 / 401 / 404 与错误信封形状可断言',
           memberNames: ['论文检索联调用户'],
           researchPeriod: '2026-10',
           scope: '仅本地临时数据库',
@@ -136,43 +129,13 @@ describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网�
     )
   })
 
-  it('未配置 OPENALEX_MAILTO：503 PAPERS_UPSTREAM_ERROR，且错误信封字段齐全', async () => {
-    const requestId = newRequestId()
-    const { status, body } = await searchRaw(baseParams({ requestId }))
-
-    expect(status).toBe(503)
-    expect(body['contractVersion']).toBe('3.0')
-    expect(body['requestId']).toBe(requestId)
-    expect(body['code']).toBe('PAPERS_UPSTREAM_ERROR')
-    expect(typeof body['message']).toBe('string')
-    expect(String(body['message'])).toContain('论文检索')
-    expect(typeof body['retryable']).toBe('boolean')
-    expect(body['retryAfterSeconds']).toBeNull()
-    // 失败响应不是成功包络：不得携带 data / source / papers
-    expect(body['data']).toBeUndefined()
-    expect(body['source']).toBeUndefined()
-    expect(body['papers']).toBeUndefined()
-  })
-
-  it('前端 client 把 503 归一化为中文错误，不泄露服务端细节', async () => {
-    const result = await searchPapers({ projectId: ownerProjectId, query: '极端风浪事件识别' })
-
-    expect(result.ok).toBe(false)
-    if (result.ok) return
-    expect(result.error.code).toBe('PAPERS_UPSTREAM_ERROR')
-    expect(result.error.message).toBe('论文检索服务暂时不可用，请稍后重试')
-    expect(result.error.status).toBe(503)
-  })
-
-  it('query 边界：200 字放行（走到上游配置检查），201 字被拒 400', async () => {
-    const atLimit = await searchRaw(baseParams({ query: '字'.repeat(200) }))
-    // 200 字通过长度校验，卡在 mailto 未配置上
-    expect(atLimit.status).toBe(503)
-    expect(atLimit.body['code']).toBe('PAPERS_UPSTREAM_ERROR')
-
+  it('query 超过 200 字返回 400 和完整错误信封', async () => {
     const overLimit = await searchRaw(baseParams({ query: '字'.repeat(201) }))
     expect(overLimit.status).toBe(400)
-    expect(overLimit.body['code']).toBe('INVALID_INPUT')
+    expect(overLimit.body).toMatchObject({
+      contractVersion: '3.0', code: 'INVALID_INPUT', retryable: false, retryAfterSeconds: null,
+    })
+    expect(overLimit.body['papers']).toBeUndefined()
     expect(String(overLimit.body['message'])).toContain('200')
   })
 
@@ -185,10 +148,7 @@ describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网�
     }
   })
 
-  it('limit 边界：10 放行、0 / 11 / 小数被拒 400', async () => {
-    const max = await searchRaw(baseParams({ limit: '10' }))
-    expect(max.status).toBe(503)
-
+  it('limit 边界：0 / 11 / 小数被拒 400', async () => {
     for (const limit of ['0', '11', '5.5']) {
       const response = await searchRaw(baseParams({ limit }))
       expect(response.status).toBe(400)
@@ -204,6 +164,7 @@ describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网�
       ['缺 query', baseParams({ query: null })],
       ['缺 contractVersion', baseParams({ contractVersion: null })],
       ['requestId 非 UUID', baseParams({ requestId: 'not-a-uuid' })],
+      ['requestId 非 v4', baseParams({ requestId: '3f1d9c8a-5b2e-1f7a-9c1d-8e2b4a6c0d11' })],
     ]
 
     for (const [label, params] of cases) {
@@ -223,12 +184,14 @@ describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网�
 
   it('退出登录后访问返回 401 UNAUTHORIZED，不进入业务逻辑', async () => {
     must(await logoutAccount(), '退出登录')
-
-    const response = await searchRaw(baseParams())
-
-    expect(response.status).toBe(401)
-    expect(response.body['code']).toBe('UNAUTHORIZED')
-    expect(response.body['data']).toBeUndefined()
+    try {
+      const response = await searchRaw(baseParams())
+      expect(response.status).toBe(401)
+      expect(response.body['code']).toBe('UNAUTHORIZED')
+      expect(response.body['data']).toBeUndefined()
+    } finally {
+      must(await loginAccount(TEST_ACCOUNT, TEST_PASSWORD), '恢复项目所有者会话')
+    }
   })
 
   it('跨用户项目返回 404 PROJECT_NOT_FOUND（不泄露项目是否存在）', async () => {
@@ -236,21 +199,21 @@ describe.skipIf(!RUN)('论文检索真实 HTTP（仅 loopback，不访问外网�
     // 注册第二个账号会顶掉当前会话：以下断言全部以账号 B 的身份执行
     await registerAccount(otherAccount)
 
-    const raw = await searchRaw(
-      baseParams({ projectId: ownerProjectId, query: '极端风浪事件识别' }),
-    )
-    expect(raw.status).toBe(404)
-    expect(raw.body['code']).toBe('PROJECT_NOT_FOUND')
+    try {
+      const raw = await searchRaw(baseParams())
+      expect(raw.status).toBe(404)
+      expect(raw.body['code']).toBe('PROJECT_NOT_FOUND')
 
-    const result = await searchPapers({ projectId: ownerProjectId, query: '极端风浪事件识别' })
-    expect(result.ok).toBe(false)
-    if (result.ok) return
-    expect(result.error.code).toBe('PROJECT_NOT_FOUND')
-    expect(result.error.message).toBe('项目不存在或已被删除')
-    expect(result.error.status).toBe(404)
+      const result = await searchPapers({ projectId: ownerProjectId, query: '极端风浪事件识别' })
+      expect(result).toMatchObject({ ok: false, error: {
+        code: 'PROJECT_NOT_FOUND', message: '项目不存在或已被删除', status: 404,
+      } })
+    } finally {
+      must(await loginAccount(TEST_ACCOUNT, TEST_PASSWORD), '恢复项目所有者会话')
+    }
   })
 
-  it('确实只访问了 loopback，没有外部请求', () => {
+  it('集成测试的客户端请求均发往本机后端', () => {
     const requests = guard?.requests ?? []
     expect(requests.length).toBeGreaterThan(0)
     for (const url of requests) {

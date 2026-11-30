@@ -206,7 +206,7 @@ watch(connectionError, (value) => {
           <button class="btn sm" type="button" @click="retry">重试</button>
         </div>
 
-        <AuthPanel :busy="busy" :error="authError" plain @login="login" @register="register" />
+        <AuthPanel :busy="busy" :error="authError" plain @login="login" @register="register" @mode-changed="authError = ''" />
 
         <div class="login-local">
           <span>还没有账号，或只是想先试用？</span>

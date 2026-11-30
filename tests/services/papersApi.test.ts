@@ -19,7 +19,7 @@ import { installFetch, jsonResponse } from '../support/v3Fixtures'
 
 const PROJECT_ID = 'prj_1'
 const REQUEST_ID = '3f1d9c8a-5b2e-4f7a-9c1d-8e2b4a6c0d11'
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 function paperDto(overrides: Record<string, unknown> = {}) {
   return {
@@ -124,7 +124,7 @@ describe('请求构造（契约 29.2）', () => {
     const result = await searchPapers({ projectId: PROJECT_ID, query: '方向' })
 
     const sent = captured!.get('requestId') ?? ''
-    expect(sent).toMatch(UUID_PATTERN)
+    expect(sent).toMatch(UUID_V4_PATTERN)
     expect(result.ok).toBe(true)
   })
 
@@ -214,19 +214,15 @@ describe('参数边界（契约 29.2 / 29.4）', () => {
     expect(mock).not.toHaveBeenCalled()
   })
 
-  it('projectId 为空或 requestId 不是 UUID 时本地拒绝', async () => {
+  it('projectId 为空或 requestId 不是 UUID v4 时本地拒绝', async () => {
     const mock = installFetch(() => jsonResponse(papersResponse()))
 
     const noProject = await searchPapers({ projectId: '  ', query: '方向', requestId: REQUEST_ID })
-    const badRequestId = await searchPapers({
-      projectId: PROJECT_ID,
-      query: '方向',
-      requestId: 'not-a-uuid',
-    })
-
     expect(noProject.ok).toBe(false)
-    expect(badRequestId.ok).toBe(false)
-    if (!badRequestId.ok) expect(badRequestId.error.code).toBe('INVALID_INPUT')
+    for (const requestId of ['not-a-uuid', '3f1d9c8a-5b2e-1f7a-9c1d-8e2b4a6c0d11']) {
+      const result = await searchPapers({ projectId: PROJECT_ID, query: '方向', requestId })
+      expect(result).toMatchObject({ ok: false, error: { code: 'INVALID_INPUT' } })
+    }
     expect(mock).not.toHaveBeenCalled()
   })
 })
