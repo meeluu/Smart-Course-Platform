@@ -35,6 +35,10 @@
   --on-accent:#ffffff;
   /* 进度条 / 当前节点的渐变亮端；只用于状态高光，不做第二品牌色 */
   --accent-bright:#2f7fc4;
+  --brand-night:#102b4b;
+  --brand-soft-ink:#d8e8fa;
+  --brand-marker:rgba(255,255,255,.15);
+  --brand-rule:rgba(255,255,255,.3);
   /* 层次与光效：只用于焦点、当前状态与浮起，不用于静态分组 */
   --ring:0 0 0 3px rgba(20,83,154,.16);
   --shadow-sheet:0 1px 0 rgba(16,42,67,.04);
@@ -330,6 +334,102 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .btn.lg { min-height:44px; padding:11px 22px; font-size:var(--fs-body); }
 .btn.sm { min-height:30px; padding:4px 10px; font-size:var(--fs-hint); }
 
+/* 云端与本地总览共用的「下一步」和阶段摘要 */
+.project-next {
+  display:grid;
+  grid-template-columns:minmax(0, 1.65fr) minmax(0, 1fr);
+  overflow:hidden;
+}
+.project-next-main,
+.project-next-status { padding:clamp(var(--s5), 3.5vw, var(--s7)); }
+.project-next-main {
+  background:linear-gradient(130deg, var(--brand-night), var(--accent-deep));
+  color:var(--on-accent);
+}
+.project-next-label {
+  color:var(--brand-soft-ink);
+  font-size:var(--fs-body);
+  font-weight:600;
+  margin-bottom:var(--s3);
+}
+.project-next-title {
+  font-size:clamp(var(--fs-h2), 2.3vw, 34px);
+  line-height:var(--lh-tight);
+  letter-spacing:-.02em;
+  overflow-wrap:anywhere;
+  text-wrap:pretty;
+}
+.project-next-description {
+  max-width:48ch;
+  margin-top:var(--s2);
+  color:var(--brand-soft-ink);
+  font-size:var(--fs-body);
+}
+.project-next-main .btn.primary {
+  margin-top:var(--s5);
+  min-height:44px;
+  background:var(--surface);
+  border-color:var(--surface);
+  color:var(--accent-deep);
+  font-weight:600;
+}
+.project-next-main .btn.primary:hover:not(:disabled) {
+  background:var(--accent-soft);
+  border-color:var(--accent-soft);
+  color:var(--accent-deep);
+}
+.project-next-main .btn.primary:focus-visible {
+  outline:2px solid var(--on-accent);
+  outline-offset:4px;
+}
+.project-next-status {
+  align-content:center;
+  background:var(--surface-2);
+}
+.project-next-status h2 { font-size:var(--fs-hint); color:var(--ink-3); }
+.project-next-stage {
+  display:block;
+  margin-top:var(--s1);
+  font-size:var(--fs-h2);
+  line-height:var(--lh-tight);
+  overflow-wrap:anywhere;
+}
+.project-next-counts {
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--s2) var(--s5);
+  margin-top:var(--s4);
+  color:var(--ink-2);
+  font-size:var(--fs-hint);
+}
+.project-next-progress {
+  display:block;
+  width:100%;
+  height:8px;
+  margin-top:var(--s2);
+  appearance:none;
+  border:0;
+  border-radius:var(--r-pill);
+  background:var(--accent-line);
+  accent-color:var(--accent);
+}
+.project-next-progress::-webkit-progress-bar {
+  border-radius:var(--r-pill);
+  background:var(--accent-line);
+}
+.project-next-progress::-webkit-progress-value {
+  border-radius:var(--r-pill);
+  background:var(--accent);
+}
+.project-next-progress::-moz-progress-bar {
+  border-radius:var(--r-pill);
+  background:var(--accent);
+}
+@media (max-width:680px) {
+  .project-next { grid-template-columns:minmax(0, 1fr); }
+  .project-next-status { padding-block:var(--s4) var(--s5); }
+}
+
 /* ============================================================================
    标签、徽标、状态
    ========================================================================== */
@@ -468,24 +568,6 @@ select { cursor:pointer; -webkit-appearance:auto; appearance:auto; }
   opacity: 1;
   transform: none;
   will-change: auto;
-}
-
-/* ----------------------------------------------------------------------------
-   指针跟随光点（只给标记了 data-glow 的重点卡片）
-   ----------------------------------------------------------------------------
-   坐标由脚本写入 --mx / --my，这里只负责画；没有指针设备时整段不生效。
-   ========================================================================== */
-
-@media (hover:hover) and (pointer:fine) {
-  [data-glow]::after {
-    content:"";
-    position:absolute; inset:0;
-    pointer-events:none;
-    background:radial-gradient(340px circle at var(--mx, 72%) var(--my, 0%), rgba(20,83,154,.10), transparent 68%);
-    opacity:0;
-    transition:opacity .35s var(--ease);
-  }
-  [data-glow]:hover::after { opacity:1; }
 }
 
 /* ============================================================================

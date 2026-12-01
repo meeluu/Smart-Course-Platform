@@ -364,6 +364,7 @@ const nextSteps = computed<NextStepHint[]>(() => {
 })
 
 const primaryStep = computed(() => nextSteps.value[0] ?? null)
+const overviewTaskStats = computed(() => currentMilestone.value?.taskStats ?? project.value?.taskStats)
 
 async function runNextStep(hint: NextStepHint): Promise<void> {
   const milestone = currentMilestone.value
@@ -817,57 +818,55 @@ defineExpose({ startCreate })
       <div v-if="show('overview')" class="stack">
         <p v-if="actionError" class="notice notice-error" role="alert">{{ actionError }}</p>
 
-        <section class="card next-step">
-          <h2 class="card-h overview-section-title">下一步做什么</h2>
-          <div class="card-b">
-            <div v-if="!currentMilestone" class="next-step-main">
-              <div>
-                <h3>先建第一个阶段</h3>
-                <p>给阶段起个名字，写清做到什么程度就能收尾。需要拆解思路时，可以在计划页生成候选。</p>
-              </div>
+        <section class="card next-step project-next" aria-label="项目推进">
+          <div class="project-next-main">
+            <h2 class="project-next-label">下一步做什么</h2>
+            <template v-if="!currentMilestone">
+              <h3 class="project-next-title">先建第一个阶段</h3>
+              <p class="project-next-description">给阶段起个名字，写清做到什么程度就能收尾。</p>
               <button class="btn primary" type="button" @click="router.push({ path: '/plan', query: { start: 'stage' } })">去建阶段</button>
-            </div>
-            <template v-else-if="primaryStep">
-              <div class="next-step-main">
-                <div>
-                  <h3>{{ primaryStep.title }}</h3>
-                  <p>{{ primaryStep.detail }}</p>
-                </div>
-                <button class="btn primary" type="button" :disabled="cloud.busy" @click="runNextStep(primaryStep)">{{ primaryStep.actionLabel }}</button>
-              </div>
-              <ul v-if="nextSteps.length > 1" class="next-step-list">
-                <li v-for="hint in nextSteps.slice(1)" :key="hint.id">
-                  <span>{{ hint.title }}</span>
-                  <button class="btn sm" type="button" :disabled="cloud.busy" @click="runNextStep(hint)">{{ hint.actionLabel }}</button>
-                </li>
-              </ul>
             </template>
-            <div v-else class="next-step-main">
-              <p>{{ currentMilestone.status === 'completed' ? '当前阶段已完成。' : '当前阶段的待办已处理。' }}</p>
-              <button class="btn" type="button" @click="router.push('/plan')">查看计划</button>
-            </div>
+            <template v-else-if="primaryStep">
+              <h3 class="project-next-title">{{ primaryStep.title }}</h3>
+              <p class="project-next-description">{{ primaryStep.detail }}</p>
+              <button class="btn primary" type="button" :disabled="cloud.busy" @click="runNextStep(primaryStep)">{{ primaryStep.actionLabel }}</button>
+            </template>
+            <template v-else>
+              <h3 class="project-next-title">{{ currentMilestone.status === 'completed' ? '当前阶段已完成' : '当前阶段的待办已处理' }}</h3>
+              <button class="btn primary" type="button" @click="router.push('/plan')">查看计划</button>
+            </template>
           </div>
+
+          <div class="project-next-status">
+            <h2>当前阶段</h2>
+            <strong class="project-next-stage">{{ currentMilestone?.name ?? '尚未设置' }}</strong>
+            <p v-if="currentMilestone" class="overview-stage-state">{{ statusText(currentMilestone.status) }}</p>
+            <template v-if="overviewTaskStats && overviewTaskStats.total > 0">
+              <div class="project-next-counts mono-num">
+                <span>已完成 {{ overviewTaskStats.done }} / {{ overviewTaskStats.total }} 项任务</span>
+                <span>待开始 {{ overviewTaskStats.todo }} 项</span>
+              </div>
+              <progress class="project-next-progress" :value="overviewTaskStats.done" :max="overviewTaskStats.total"
+                :aria-label="currentMilestone ? '当前阶段任务完成情况' : '项目任务完成情况'"></progress>
+            </template>
+            <p v-else class="project-next-counts">还没有任务</p>
+          </div>
+
+          <details v-if="nextSteps.length > 1" class="next-step-more">
+            <summary>其他可做的事</summary>
+            <ul class="next-step-list">
+              <li v-for="hint in nextSteps.slice(1)" :key="hint.id">
+                <span>{{ hint.title }}</span>
+                <button class="btn sm" type="button" :disabled="cloud.busy" @click="runNextStep(hint)">{{ hint.actionLabel }}</button>
+              </li>
+            </ul>
+          </details>
         </section>
 
-        <section class="card">
-          <h2 class="card-h overview-section-title">项目进度</h2>
-          <div class="card-b">
-            <dl class="overview-stats">
-              <div>
-                <dt>当前阶段</dt>
-                <dd>{{ currentMilestone?.name ?? '未设置' }}</dd>
-              </div>
-              <div>
-                <dt>已完成任务</dt>
-                <dd class="mono-num">{{ project.taskStats.done }} / {{ project.taskStats.total }}</dd>
-              </div>
-              <div>
-                <dt>工作记录</dt>
-                <dd class="mono-num">{{ cloud.evidence.filter((item) => item.status === 'active').length }} 条</dd>
-              </div>
-            </dl>
-          </div>
-        </section>
+        <div class="overview-project-totals mono-num">
+          <span v-if="project.taskStats.total > 0">项目累计完成 {{ project.taskStats.done }} / {{ project.taskStats.total }} 项任务</span>
+          <span>{{ cloud.evidence.filter((item) => item.status === 'active').length }} 条工作记录</span>
+        </div>
       </div>
 
       <!-- ======================================================== 计划 -->
@@ -1212,17 +1211,13 @@ defineExpose({ startCreate })
 .optional-fields { padding: var(--s3) 0; border-top: 1px solid var(--line-soft); }
 .optional-fields summary { color: var(--accent-deep); cursor: pointer; font-weight: 600; }
 .optional-fields[open] summary { margin-bottom: var(--s3); }
-.next-step { background: var(--accent-soft); }
-.next-step .card-h { border-bottom-color: var(--accent-line); }
 .task-completion { flex: 1 0 100%; display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; padding: var(--s3) 0; }
 .task-row:has(.task-completion) { flex-wrap: wrap; }
 .task-completion p { flex-basis: 100%; }
 .form-title { font-size: 14px; font-weight: 600; color: var(--ink); margin-bottom: 2px; }
 
-.overview-section-title { font-size: var(--fs-card); }
-.overview-stats { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: var(--s4); }
-.overview-stats dt { font-size: var(--fs-hint); color: var(--ink-3); }
-.overview-stats dd { margin: var(--s1) 0 0; font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.overview-project-totals { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); color: var(--ink-3); font-size: var(--fs-hint); }
+.overview-stage-state { margin-top: var(--s1); color: var(--ink-3); font-size: var(--fs-hint); }
 
 .stage-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
 .stage-head h2 { font-size: 20px; }
@@ -1267,13 +1262,12 @@ defineExpose({ startCreate })
 .checkbox-line { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-3); margin-top: 4px; }
 .checkbox-line input { width: 16px; height: 16px; accent-color: var(--accent); }
 
-.next-step-main { display: flex; align-items: center; justify-content: space-between; gap: var(--s5); }
-.next-step-main h3 { font-size: var(--fs-h2); line-height: var(--lh-tight); overflow-wrap: anywhere; }
-.next-step-main p { margin-top: var(--s2); max-width: 65ch; color: var(--ink-3); font-size: var(--fs-body); }
-.next-step-main .btn, .next-step-list .btn { flex: none; }
-.next-step-list { list-style: none; margin-top: var(--s5); padding: 0; border-top: 1px solid var(--line-soft); }
-.next-step-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding-top: var(--s3); }
+.next-step-more { grid-column: 1 / -1; padding-inline: var(--s5); }
+.next-step-more summary { padding-block: var(--s3); color: var(--accent); font-weight: 600; cursor: pointer; }
+.next-step-list { list-style: none; padding: 0 0 var(--s3); }
+.next-step-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding-block: var(--s3); border-top: 1px solid var(--line-soft); }
 .next-step-list span { color: var(--ink-2); font-size: var(--fs-body); overflow-wrap: anywhere; }
+.next-step-list .btn { flex: none; }
 
 .export-lead { font-size: 14.5px; color: var(--ink-2); line-height: 1.75; }
 .export-notice { margin-top: 12px; }
@@ -1282,9 +1276,6 @@ defineExpose({ startCreate })
 @media (max-width: 760px) {
   .task-row { flex-direction: column; }
   .task-row .row-actions .btn { flex: 1 1 auto; }
-  .next-step-main { flex-direction: column; align-items: stretch; gap: var(--s4); }
-  .overview-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .overview-stats > :first-child { grid-column: 1 / -1; }
   .stage-head { flex-direction: column; align-items: stretch; }
   .stage-select-wrap { width: 100%; }
 }

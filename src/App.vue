@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import LocalMigrationPanel from '@/components/LocalMigrationPanel.vue'
 import OnboardingGuide from '@/components/OnboardingGuide.vue'
@@ -22,48 +22,6 @@ const platform = usePlatformStore()
 const route = useRoute()
 const { localMode, continueLocally } = useAppMode()
 useScrollReveal(route)
-
-/**
- * 指针跟随光点
- * ----------------------------------------------------------------------------
- * 只在支持 hover 的精细指针上启用，坐标写进 CSS 变量，不触发 Vue 重渲染；
- * 每帧最多计算一次，元素不匹配就什么也不做。
- * 卡片不做倾斜：这一页以表单和密集操作为主，倾斜会干扰阅读（DESIGN.md）。
- */
-let glowFrame = 0
-let glowEvent: PointerEvent | null = null
-
-function applyGlow(): void {
-  glowFrame = 0
-  const event = glowEvent
-  if (event === null) return
-  const target = event.target as Element | null
-
-  const host = target?.closest?.('[data-glow]')
-  if (!(host instanceof HTMLElement)) return
-  const rect = host.getBoundingClientRect()
-  host.style.setProperty('--mx', `${Math.round(event.clientX - rect.left)}px`)
-  host.style.setProperty('--my', `${Math.round(event.clientY - rect.top)}px`)
-}
-
-function onPointerMove(event: PointerEvent): void {
-  glowEvent = event
-  if (glowFrame === 0) glowFrame = window.requestAnimationFrame(applyGlow)
-}
-
-onMounted(() => {
-  // 老浏览器与测试环境可能没有 matchMedia：没有就当作「不支持」，直接不启用
-  if (typeof window.matchMedia !== 'function') return
-  const fine = window.matchMedia('(hover: hover) and (pointer: fine)')
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
-  if (!fine.matches || reduce.matches) return
-  document.addEventListener('pointermove', onPointerMove, { passive: true })
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('pointermove', onPointerMove)
-  window.cancelAnimationFrame(glowFrame)
-})
 
 const migrationVisible = ref(false)
 const migrationBusy = ref(false)

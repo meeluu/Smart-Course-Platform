@@ -616,6 +616,14 @@ const localNext = computed(() => {
   if (current === undefined) {
     return { title: '先建一个项目', detail: '', label: '新建项目', to: '/' }
   }
+  if (dataSummary.value.pending > 0) {
+    return {
+      title: `还有 ${dataSummary.value.pending} 条材料要点待确认`,
+      detail: '核对原文并确认要点，顾问就可以用它们作为建议依据。',
+      label: '去确认',
+      to: '/materials',
+    }
+  }
   if (dataSummary.value.materials === 0 && current.evidenceRecords.length === 0) {
     return {
       title: '先补一份项目资料',
@@ -642,20 +650,14 @@ const localNext = computed(() => {
   }
   return {
     title: '看看计划里还剩什么',
-    detail: '当前阶段的任务都收尾了，可以确认完成，或继续拆下一步。',
+    detail: taskCounts.value.todo > 0 ? '计划里还有待开始的任务。选一个能推进当前阶段的任务先做。'
+      : '已有任务都已完成，可以看一下阶段完成标准，再安排下一步。',
     label: '打开计划',
     to: '/plan',
   }
 })
 
-/** 任务完成度：英雄卡右侧的环，只用真实任务数 */
-const taskTotal = computed(() => project.value?.tasks.length ?? 0)
-const taskDonePct = computed(() => {
-  const total = taskTotal.value
-  if (total === 0) return 0
-  const done = project.value?.tasks.filter((task) => task.status === 'done').length ?? 0
-  return Math.round((done / total) * 100)
-})
+const localStage = computed(() => flowNodes.value.find((node) => node.s === 'cur'))
 /** 任务计数：推进页摘要与地图入口共用同一份真实数据 */
 const taskCounts = computed(() => {
   const tasks = project.value?.tasks ?? []
@@ -1140,31 +1142,26 @@ watch(
   <div v-if="project" class="wb">
     <!-- ============================================================ 总览 -->
     <div v-if="show('overview')" class="stack loose">
-      <section class="card next-card" data-glow>
-        <div class="card-b hero-body">
-          <div class="hero-copy">
-            <p class="next-kicker">下一步</p>
-            <h2 class="next-title">{{ localNext.title }}</h2>
-            <p v-if="localNext.detail" class="next-detail">{{ localNext.detail }}</p>
-            <div class="form-actions">
-              <button class="btn primary lg" type="button" @click="router.push(localNext.to)">
-                {{ localNext.label }}
-              </button>
+      <section class="card project-next" aria-label="项目推进">
+        <div class="project-next-main">
+          <h2 class="project-next-label">下一步做什么</h2>
+          <h3 class="project-next-title">{{ localNext.title }}</h3>
+          <p v-if="localNext.detail" class="project-next-description">{{ localNext.detail }}</p>
+          <button class="btn primary" type="button" @click="dataSummary.pending > 0 ? goConfirmMaterials() : router.push(localNext.to)">
+            {{ localNext.label }}
+          </button>
+        </div>
+        <div class="project-next-status">
+          <h2>当前阶段</h2>
+          <strong class="project-next-stage">{{ localStage?.t ?? '尚未设置' }}</strong>
+          <template v-if="project.tasks.length > 0">
+            <div class="project-next-counts mono-num">
+              <span>项目已完成 {{ taskCounts.done }} / {{ project.tasks.length }} 项任务</span>
+              <span>待开始 {{ taskCounts.todo }} 项</span>
             </div>
-          </div>
-
-          <div
-            v-if="taskTotal > 0"
-            class="hero-ring"
-            :style="{ '--pct': `${taskDonePct}%` }"
-            role="img"
-            :aria-label="`任务完成 ${taskDonePct}%`"
-          >
-            <div class="hero-ring-text">
-              <b class="mono-num">{{ taskDonePct }}%</b>
-              <span>任务完成</span>
-            </div>
-          </div>
+            <progress class="project-next-progress" :value="taskCounts.done" :max="project.tasks.length" aria-label="项目任务完成情况"></progress>
+          </template>
+          <p v-else class="project-next-counts">还没有任务</p>
         </div>
       </section>
 
@@ -1191,12 +1188,7 @@ watch(
           <dl class="stat-list">
             <div class="stat-row">
               <dt>资料</dt>
-              <dd>
-                <span class="mono-num">材料 {{ dataSummary.materials }} 份 · 待确认 {{ dataSummary.pending }} 条</span>
-                <button v-if="dataSummary.pending > 0" class="btn sm" type="button" @click="goConfirmMaterials">
-                  去确认
-                </button>
-              </dd>
+              <dd><span class="mono-num">材料 {{ dataSummary.materials }} 份 · 待确认 {{ dataSummary.pending }} 条</span></dd>
             </div>
             <div class="stat-row">
               <dt>任务</dt>
@@ -1608,52 +1600,6 @@ watch(
 
 <style scoped>
 .wb { display: block; }
-
-/* 总览首块：一个动作，一段理由 */
-.next-card {
-  position: relative;
-  overflow: hidden;
-  background: var(--surface);
-  box-shadow: var(--shadow-float);
-}
-.next-card::before {
-  content: "";
-  position: absolute; left: 0; right: 0; top: 0; height: 2px;
-  background: var(--accent);
-  opacity: .55;
-}
-.next-card .card-b { padding: 30px 32px 32px; position: relative; z-index: 1; }
-.hero-body { display: flex; align-items: center; justify-content: space-between; gap: 32px; }
-.hero-copy { min-width: 0; }
-.hero-ring {
-  position: relative; width: 128px; height: 128px; flex: none;
-  border-radius: 50%;
-  background: conic-gradient(var(--accent) var(--pct, 0%), rgba(20,83,154,.12) 0);
-}
-.hero-ring::after {
-  content: ""; position: absolute; inset: 9px; border-radius: 50%;
-  background: var(--surface);
-}
-.hero-ring-text {
-  position: absolute; inset: 0; z-index: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-}
-.hero-ring-text b { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; color: var(--accent-deep); }
-.hero-ring-text span { font-size: 12px; color: var(--ink-3); }
-@media (max-width: 720px) {
-  .hero-ring { display: none; }
-}
-.next-kicker {
-  display: inline-flex; align-items: center; gap: 7px;
-  font-size: 12.5px; color: var(--accent); margin-bottom: 10px;
-  letter-spacing: .02em;
-}
-.next-kicker::before {
-  content: ""; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 10px rgba(20,83,154,.35);
-}
-.next-title { font-size: var(--fs-display); letter-spacing: -0.015em; line-height: 1.35; }
-.next-detail { margin-top: 10px; font-size: var(--fs-list); color: var(--ink-2); line-height: 1.75; max-width: 640px; }
 
 /* 项目进度：不套卡片，直接落在页面底色上，减少一层"卡片墙" */
 .ghost-panel { padding: 2px 2px 0; }
