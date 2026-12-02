@@ -1,5 +1,10 @@
 import { shallowRef } from 'vue'
 import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
+import OverviewView from '@/views/OverviewView.vue'
+import PlanView from '@/views/PlanView.vue'
+import RecordsView from '@/views/RecordsView.vue'
+import MaterialsView from '@/views/MaterialsView.vue'
+import AdvisorView from '@/views/AdvisorView.vue'
 
 export const failedPage = shallowRef<string | null>(null)
 
@@ -26,11 +31,12 @@ function loadPage<T>(load: () => Promise<T>): () => Promise<T> {
  * 旧地址（#/map、#/papers、#/）全部保留；未知路径仍然回到总览。
  */
 export const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'workbench', component: loadPage(() => import('@/views/OverviewView.vue')) },
-  { path: '/plan', name: 'plan', component: loadPage(() => import('@/views/PlanView.vue')) },
-  { path: '/records', name: 'records', component: loadPage(() => import('@/views/RecordsView.vue')) },
-  { path: '/materials', name: 'materials', component: loadPage(() => import('@/views/MaterialsView.vue')) },
-  { path: '/advisor', name: 'advisor', component: loadPage(() => import('@/views/AdvisorView.vue')) },
+  // 主导航随工作台入口一起加载，首次切页无需下载新的脚本。
+  { path: '/', name: 'workbench', component: OverviewView },
+  { path: '/plan', name: 'plan', component: PlanView },
+  { path: '/records', name: 'records', component: RecordsView },
+  { path: '/materials', name: 'materials', component: MaterialsView },
+  { path: '/advisor', name: 'advisor', component: AdvisorView },
   { path: '/account', name: 'account', component: loadPage(() => import('@/views/AccountView.vue')) },
   { path: '/map', name: 'map', component: loadPage(() => import('@/views/ProjectMapView.vue')) },
   { path: '/papers', name: 'papers', component: loadPage(() => import('@/views/PapersView.vue')) },
