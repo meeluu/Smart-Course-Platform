@@ -7,12 +7,12 @@
 
 :root {
   /* 暖白底和暖灰色阶 */
-  --bg:#f6f2eb;
+  --bg:#faf7f2;
   --surface:#fffdf9;
   --surface-2:#f8f5ef;
   --surface-3:#efe9e0;
-  --ambient-1:rgba(var(--accent-rgb),.04);
-  --ambient-2:rgba(154,117,77,.04);
+  --ambient-1:rgba(var(--accent-rgb),.03);
+  --ambient-2:rgba(154,117,77,.03);
   --header-height:60px;
   --nav-height:46px;
 
