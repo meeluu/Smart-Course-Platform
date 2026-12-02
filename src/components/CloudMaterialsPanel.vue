@@ -375,7 +375,7 @@ onMounted(() => {
           v-for="material in materials"
           :key="`${material.materialId}@${material.materialVersion}`"
           class="material-row"
-          :class="{ selected: material.materialId === selectedId, archived: material.archivedAt !== null }"
+          :class="{ selected: material.materialId === selectedId }"
         >
           <button class="material-main" type="button" @click="select(material)">
             <span class="material-title">
@@ -557,7 +557,6 @@ onMounted(() => {
 .material-row { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease); }
 .material-row:hover { border-color: var(--accent-line); }
 .material-row.selected { border-color: var(--accent); background: var(--accent-soft); }
-.material-row.archived { opacity: 0.72; }
 .material-main { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 0; cursor: pointer; font: inherit; }
 .material-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .material-title strong { font-size: 13.5px; }

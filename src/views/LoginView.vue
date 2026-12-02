@@ -302,7 +302,6 @@ watch(connectionError, (value) => {
   padding: var(--s6) var(--intro-padding);
 }
 .login-form-wrap { width: min(100%, 420px); }
-.login-form-wrap :deep(.auth-form input:not(:focus)) { border-color: var(--control-line); }
 .login-notice { margin-bottom: var(--s5); }
 .login-local {
   margin-top: var(--s5);

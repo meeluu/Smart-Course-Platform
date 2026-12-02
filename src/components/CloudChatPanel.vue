@@ -257,8 +257,7 @@ function clear(): void {
 .chat-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .chat-error .btn { padding: 4px 10px; font-size: 12.5px; }
 .chat-composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 12px; }
-.chat-composer textarea { flex: 1; min-height: 56px; max-height: 160px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 13px; outline: none; }
-.chat-composer textarea:focus { border-color: var(--accent); }
+.chat-composer textarea { flex: 1; min-height: 56px; max-height: 160px; border-radius: 10px; padding: 9px 11px; font: inherit; font-size: 13px; }
 .chat-composer .btn { flex-shrink: 0; padding: 9px 16px; }
 @media (max-width: 520px) {
   .chat-composer { flex-direction: column; align-items: stretch; }

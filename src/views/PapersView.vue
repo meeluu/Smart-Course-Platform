@@ -419,16 +419,11 @@ function loadedText(): string {
 .search-row input {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--line);
   border-radius: 9px;
   padding: 9px 12px;
   font: inherit;
   font-size: 13.5px;
-  outline: none;
-  transition: border-color .18s cubic-bezier(.2,.7,.3,1);
 }
-.search-row input:focus { border-color: var(--accent); box-shadow: var(--ring); }
-.search-row input[aria-invalid='true'] { border-color: var(--danger-line); }
 .search-row .btn { flex-shrink: 0; }
 .search-hint { margin-top: 8px; font-size: 12px; color: var(--ink-3); line-height: 1.7; }
 .search-count { float: right; color: var(--ink-4); font-variant-numeric: tabular-nums; }
@@ -453,7 +448,6 @@ function loadedText(): string {
   width: 100%;
   min-height: 96px;
   margin-top: 8px;
-  border: 1px solid var(--line);
   border-radius: 9px;
   padding: 10px 12px;
   font: inherit;

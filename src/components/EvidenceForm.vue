@@ -150,11 +150,11 @@ defineExpose({ reset })
 }
 .mode-switch legend { grid-column: 1 / -1; font-size: 13.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 6px; }
 .mode-option {
-  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface);
+  border: 1px solid var(--control-line); border-radius: var(--r-sm); background: var(--surface);
   color: var(--ink-2); padding: 10px 8px; font-size: 13.5px;
   transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
-.mode-option:hover:not(:disabled) { border-color: var(--accent-line); }
+.mode-option:hover:not(:disabled) { border-color: var(--accent); }
 .mode-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
 .mode-option.complete.active { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
 .mode-option:disabled { cursor: not-allowed; opacity: .45; }

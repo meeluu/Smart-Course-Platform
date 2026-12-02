@@ -1,7 +1,7 @@
 /* ============================================================================
    智慧课程平台 · 设计系统
    ----------------------------------------------------------------------------
-   一页一个任务：底色分层、单一强调色、字阶建立层级，不用投影和描边撑结构。
+   一页一个任务：用底色、边界和字阶区分内容，交互使用同一强调色。
    数值全部收敛在 :root；组件只用变量，不写一次性颜色与间距。
    ========================================================================== */
 
@@ -11,6 +11,7 @@
   --surface:#fffdf9;
   --surface-2:#f8f5ef;
   --surface-3:#efe9e0;
+  --surface-stage:#eddfd1;
   --ambient-1:rgba(var(--accent-rgb),.03);
   --ambient-2:rgba(154,117,77,.03);
   --header-height:60px;
@@ -20,12 +21,12 @@
   --ink:#24201b;
   --ink-2:#504740;
   --ink-3:#675d53;
-  --ink-4:#766a60;
+  --ink-4:#6d6055;
 
-  /* 线：只给表格、表单控件、页头分隔 */
-  --line:#dfd6ca;
+  /* 区块边界、行分隔、可交互控件边框 */
+  --line:#d1c1b1;
   --line-soft:#eee7de;
-  --control-line:#97897d;
+  --control-line:#887a6f;
 
   /* 唯一强调色：交互、当前、主按钮 */
   --accent-rgb:151,67,43;
@@ -142,7 +143,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .app-header {
   position:sticky; top:0; z-index:30;
   background:var(--surface);
-  border-bottom:1px solid var(--line-soft);
+  border-bottom:1px solid var(--line);
 }
 .app-header-in {
   max-width:1280px; margin:0 auto;
@@ -169,13 +170,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   position:relative; display:flex; align-items:center; gap:8px; min-height:32px;
   max-width:340px; min-width:0;
   background:var(--surface-2);
-  border:1px solid transparent;
+  border:1px solid var(--control-line);
   border-radius:var(--r-pill);
   padding:4px 24px 4px 12px;
   transition:border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
 .project-switch:hover { background:var(--surface-3); }
-.project-switch:focus-within { border-color:var(--accent-line); background:var(--surface); }
+.project-switch:focus-within { border-color:var(--accent); background:var(--surface); box-shadow:var(--ring); }
 .project-switch .ps-dot { width:6px; height:6px; border-radius:50%; background:var(--accent); flex:none; }
 .project-switch .ps-dot.local { background:var(--ink-4); }
 .project-switch-label { min-width:0; max-width:250px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-hint); }
@@ -189,7 +190,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .app-nav {
   position:sticky; top:calc(var(--header-height) + 1px); z-index:29;
   background:var(--surface);
-  border-bottom:1px solid var(--line-soft);
+  border-bottom:1px solid var(--line);
 }
 .app-nav-in {
   max-width:1280px; margin:0 auto; padding:0 var(--s5);
@@ -205,7 +206,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 }
 .app-nav a:hover { color:var(--ink); }
 .app-nav a.router-link-active,
-.app-nav a.is-active { color:var(--accent-deep); font-weight:600; background:var(--accent-soft); }
+.app-nav a.is-active {
+  color:var(--accent-deep); font-weight:600; background:var(--accent-soft);
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
 .app-nav a.is-active::after,
 .app-nav a.router-link-active::after { content:none; }
 @keyframes navIn { from { transform:scaleX(.4); opacity:.4; } to { transform:scaleX(1); opacity:1; } }
@@ -217,7 +221,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 /* 账号入口 */
 .account-btn {
   display:flex; align-items:center; gap:8px;
-  border:1px solid var(--line); background:var(--surface);
+  border:1px solid var(--control-line); background:var(--surface);
   border-radius:var(--r-pill); padding:5px 12px 5px 6px;
   font-size:var(--fs-hint); color:var(--ink-2);
   transition:background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
@@ -257,9 +261,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 
 .card {
   background:var(--surface);
+  border:1px solid var(--line);
   border-radius:var(--r-lg);
   overflow:hidden;
-  box-shadow:var(--shadow-sheet);
 }
 .card-h {
   display:flex; align-items:center; gap:var(--s2);
@@ -304,7 +308,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .btn {
   display:inline-flex; align-items:center; justify-content:center; gap:var(--s2);
   min-height:36px; padding:7px 16px;
-  border:1px solid var(--line); background:var(--surface);
+  border:1px solid var(--control-line); background:var(--surface);
   border-radius:var(--r-sm);
   font-size:var(--fs-list); color:var(--ink-2);
   transition:background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease), transform var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
@@ -321,7 +325,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 .btn.quiet { border-color:transparent; background:transparent; color:var(--accent); min-height:30px; padding:4px 6px; }
 .btn.quiet:hover:not(:disabled) { background:var(--accent-soft); color:var(--accent-deep); border-color:transparent; }
 
-.btn.danger { color:var(--danger); border-color:var(--danger-line); background:var(--surface); }
+.btn.danger { color:var(--danger); border-color:var(--danger); background:var(--surface); }
 .btn.danger:hover:not(:disabled) { background:var(--danger-soft); border-color:var(--danger); }
 
 .btn.wide { width:100%; }
@@ -366,10 +370,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 }
 .project-next-status {
   align-content:center;
-  background:var(--surface-2);
+  background:var(--surface-stage);
   border-inline-start:1px solid var(--line);
 }
-.project-next-status h2 { font-size:var(--fs-hint); color:var(--ink-3); }
+.project-next-status h2 { font-size:var(--fs-list); color:var(--ink-2); }
 .project-next-stage {
   display:block;
   margin-top:var(--s1);
@@ -391,14 +395,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   height:8px;
   margin-top:var(--s2);
   appearance:none;
-  border:0;
+  border:1px solid var(--control-line);
   border-radius:var(--r-pill);
-  background:var(--accent-line);
+  background:var(--surface);
   accent-color:var(--accent);
 }
 .project-next-progress::-webkit-progress-bar {
   border-radius:var(--r-pill);
-  background:var(--accent-line);
+  background:var(--surface);
 }
 .project-next-progress::-webkit-progress-value {
   border-radius:var(--r-pill);
@@ -451,10 +455,10 @@ label, .field-label {
 label:first-child, .field-label:first-child { margin-top:0; }
 label small, .field-label small { font-weight:400; color:var(--ink-4); }
 
-input[type="text"], input[type="password"], input[type="search"], input:not([type]),
+input[type="text"], input[type="password"], input[type="search"], input[type="datetime-local"], input:not([type]),
 select, textarea {
   width:100%;
-  border:1px solid transparent;
+  border:1px solid var(--control-line);
   border-radius:var(--r-sm);
   background:var(--surface-2);
   padding:11px 13px;
@@ -466,7 +470,7 @@ input:hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:dis
 input:focus, select:focus, textarea:focus { background:var(--surface); }
 input::placeholder, textarea::placeholder { color:var(--ink-4); }
 input:focus, select:focus, textarea:focus { border-color:var(--accent); background:var(--surface); box-shadow:var(--ring); }
-input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--danger-line); }
+input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color:var(--danger); }
 textarea { resize:vertical; min-height:88px; line-height:var(--lh-normal); }
 select { cursor:pointer; -webkit-appearance:auto; appearance:auto; }
 
@@ -482,20 +486,23 @@ select { cursor:pointer; -webkit-appearance:auto; appearance:auto; }
 .notice {
   display:flex; align-items:flex-start; gap:var(--s3);
   padding:12px 14px;
+  border:1px solid var(--notice-line, var(--line));
   border-radius:var(--r-md);
+  background:var(--surface-2);
   font-size:var(--fs-list); line-height:var(--lh-normal);
 }
 .notice-text { flex:1; min-width:0; }
 .notice-text b { font-weight:600; }
-.notice-warn { background:var(--warn-soft); color:var(--warn); }
-.notice-error { background:var(--danger-soft); color:var(--danger); }
-.notice-info { background:var(--accent-soft); color:var(--accent-deep); }
-.notice-ok { background:var(--ok-soft); color:var(--ok); }
+.notice-warn { --notice-line:var(--warn-line); background:var(--warn-soft); color:var(--warn); }
+.notice-error { --notice-line:var(--danger-line); background:var(--danger-soft); color:var(--danger); }
+.notice-info { --notice-line:var(--accent-line); background:var(--accent-soft); color:var(--accent-deep); }
+.notice-ok { --notice-line:var(--ok-line); background:var(--ok-soft); color:var(--ok); }
 .notice .btn { flex:none; }
 
 .empty-state {
   display:grid; gap:var(--s2); justify-items:start;
   padding:var(--s5);
+  border:1px solid var(--line);
   border-radius:var(--r-md);
   background:var(--surface-2);
 }

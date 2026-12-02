@@ -240,13 +240,13 @@ function resetOnboarding(): void {
 .source-option {
   text-align: left;
   display: grid; gap: 4px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--r-md);
   background: var(--surface);
   padding: 14px 16px;
   transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.source-option:hover { border-color: var(--accent-line); background: var(--surface-2); }
+.source-option:hover { border-color: var(--accent); background: var(--surface-2); }
 .source-option[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .source-option:disabled { opacity: .6; cursor: not-allowed; }
 .source-option b { font-size: 14.5px; font-weight: 600; }

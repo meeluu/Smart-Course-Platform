@@ -1662,11 +1662,11 @@ watch(
 .mat-list { list-style: none; display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
 .mat-pick {
   width: 100%; text-align: left; display: flex; flex-direction: column; gap: 4px;
-  border: 1px solid var(--line); border-radius: var(--r-md);
+  border: 1px solid var(--control-line); border-radius: var(--r-md);
   background: var(--surface); padding: 10px 12px;
   transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease);
 }
-.mat-pick:hover { border-color: var(--accent-line); background: var(--surface-2); }
+.mat-pick:hover { border-color: var(--accent); background: var(--surface-2); }
 .mat-pick[aria-current='true'] { border-color: var(--accent); background: var(--accent-soft); }
 .mat-pick-name { font-size: 13.5px; font-weight: 500; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mat-pick-meta { font-size: 12.5px; color: var(--ink-4); line-height: 1.5; overflow-wrap: anywhere; }

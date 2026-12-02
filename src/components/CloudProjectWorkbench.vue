@@ -945,7 +945,7 @@ defineExpose({ startCreate })
                   <button v-if="editingMilestoneId" class="btn sm" type="button" @click="clearMilestoneForm">取消</button>
                 </div>
               </form>
-              <div v-for="milestone in allMilestones" :key="milestone.milestoneId" class="milestone-row" :class="{ archived: milestone.archivedAt !== null }">
+              <div v-for="milestone in allMilestones" :key="milestone.milestoneId" class="milestone-row">
                 <div class="milestone-row-main">
                   <strong>{{ milestone.name }}</strong>
                   <span class="tag">{{ statusText(milestone.status) }}</span>
@@ -1230,7 +1230,6 @@ defineExpose({ startCreate })
 .stage-facts dd { margin: 0; font-size: 14.5px; color: var(--ink-2); line-height: 1.7; overflow-wrap: anywhere; }
 
 .milestone-row { padding: 14px 0; border-top: 1px solid var(--line-soft); }
-.milestone-row.archived { opacity: .62; }
 .milestone-row-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .milestone-row-main strong { font-size: 14.5px; font-weight: 500; }
 .milestone-row-main small { color: var(--ink-4); font-size: 12.5px; }

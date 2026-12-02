@@ -563,7 +563,6 @@ function confirmAll(): void {
 
 .dc-edit {
   width: 100%;
-  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 6px 8px;
   font-size: 12.5px;

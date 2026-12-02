@@ -515,18 +515,18 @@ onBeforeUnmount(() => {
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dot.done { background: var(--ok); }
 .dot.cur { background: var(--accent); box-shadow: var(--ring); }
-.dot.todo { background: var(--ink-4); opacity: .55; }
+.dot.todo { background: var(--ink-4); }
 
 .map-zoom { display: flex; align-items: center; gap: 4px; }
 .zoom-btn {
   min-width: 30px; height: 30px; padding: 0 8px;
-  border: 1px solid var(--line); border-radius: var(--r-sm);
+  border: 1px solid var(--control-line); border-radius: var(--r-sm);
   background: var(--surface); color: var(--ink-2);
   font-size: 14px; line-height: 1;
   transition: background var(--dur-1) var(--ease), border-color var(--dur-1) var(--ease);
 }
 .zoom-btn.wide { font-size: 12.5px; padding: 0 10px; }
-.zoom-btn:hover { background: var(--surface-2); border-color: var(--accent-line); color: var(--accent-deep); }
+.zoom-btn:hover { background: var(--surface-2); border-color: var(--accent); color: var(--accent-deep); }
 .zoom-value { min-width: 42px; text-align: right; font-size: 12.5px; color: var(--ink-4); }
 
 /* ---------------------------------------------------------------- 画布 */
@@ -542,10 +542,10 @@ onBeforeUnmount(() => {
   fill: var(--ink-4);
 }
 
-/* 连线：低对比中性线；当前路径才用品牌色 */
-.link { fill: none; stroke: var(--line); stroke-width: 1.6; }
+/* 连线用暖灰标识关系，当前路径用砖红虚线 */
+.link { fill: none; stroke: var(--control-line); stroke-width: 1.6; }
 .link.is-live {
-  stroke: var(--accent-line);
+  stroke: var(--accent);
   stroke-width: 1.8;
   stroke-dasharray: 5 7;
   animation: link-flow 1.6s linear infinite;
@@ -564,7 +564,7 @@ onBeforeUnmount(() => {
 
 .tone-done .node-shell { fill: var(--ok-soft); stroke: var(--ok-line); }
 .tone-done .node-title { fill: var(--ok); }
-.tone-done .node-status { fill: var(--ok); opacity: .78; }
+.tone-done .node-status { fill: var(--ok); }
 
 .tone-cur .node-shell { fill: var(--accent-soft); stroke: var(--accent-line); }
 .tone-cur .node-title { fill: var(--accent-deep); }
@@ -625,20 +625,20 @@ onBeforeUnmount(() => {
   display: grid; gap: 3px;
   padding: 11px 14px;
   border-radius: var(--r-sm);
-  border-left: 3px solid var(--line);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--control-line);
   background: var(--surface-2);
 }
 .outline-item .outline-title { font-size: 14px; font-weight: 600; color: var(--ink-2); line-height: 1.5; }
 .outline-item .outline-status { font-size: 12.5px; color: var(--ink-4); }
 
-.outline-item.tone-done { border-left-color: var(--ok); background: var(--ok-soft); }
+.outline-item.tone-done { border-inline-start-color: var(--ok); background: var(--ok-soft); }
 .outline-item.tone-done .outline-title { color: var(--ok); }
 
-.outline-item.tone-cur { border-left-color: var(--accent); background: var(--accent-soft); }
+.outline-item.tone-cur { border-inline-start-color: var(--accent); background: var(--accent-soft); }
 .outline-item.tone-cur .outline-title { color: var(--accent-deep); }
 .outline-item.tone-cur .outline-status { color: var(--accent); }
 
-.outline-item.tone-todo { border-left-color: var(--line); }
 .outline-item.tone-todo .outline-title { color: var(--ink-3); }
 
 /* ---------------------------------------------------------------- 降级 */
