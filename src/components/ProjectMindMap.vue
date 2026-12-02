@@ -514,7 +514,7 @@ onBeforeUnmount(() => {
 .map-legend li { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); }
 .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .dot.done { background: var(--ok); }
-.dot.cur { background: var(--accent); box-shadow: 0 0 0 3px rgba(20, 83, 154, .12); }
+.dot.cur { background: var(--accent); box-shadow: var(--ring); }
 .dot.todo { background: var(--ink-4); opacity: .55; }
 
 .map-zoom { display: flex; align-items: center; gap: 4px; }

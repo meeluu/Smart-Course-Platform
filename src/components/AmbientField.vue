@@ -23,6 +23,7 @@ onMounted(() => {
   const context = element.getContext('2d')
   if (context === null) return
 
+  const dotColor = getComputedStyle(element).getPropertyValue('--accent').trim()
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const resize = (): void => {
     element.width = Math.round(window.innerWidth * dpr)
@@ -42,12 +43,14 @@ onMounted(() => {
 
   const paint = (): void => {
     context.clearRect(0, 0, window.innerWidth, window.innerHeight)
+    context.fillStyle = dotColor
     for (const dot of dots) {
       context.beginPath()
       context.arc(dot.x, dot.y, dot.r, 0, Math.PI * 2)
-      context.fillStyle = `rgba(20,83,154,${dot.a})`
+      context.globalAlpha = dot.a
       context.fill()
     }
+    context.globalAlpha = 1
   }
 
   let last = 0

@@ -11,23 +11,24 @@ const previewSteps = [
   {
     id: 'materials',
     label: '上传资料',
-    context: '项目资料',
-    title: '校园单车调研方案.md',
-    description: '调研覆盖教学区和宿舍区，记录工作日 7:00–9:00 各站点的借还量。',
+    context: '项目资料 · Markdown',
+    title: '项目说明（README.md）',
+    description: '导入智慧课程平台的项目说明，里面有项目目标、页面分工和材料确认流程。',
   },
   {
     id: 'review',
     label: '确认要点',
-    context: '材料要点 · 数据范围',
-    title: '核对原文摘录',
-    description: '“记录工作日 7:00–9:00 各站点的借还量。”确认后，这条要点可作为顾问依据。',
+    context: '材料要点 · 项目目标',
+    title: '核对 README.md 的原文',
+    quote: '以项目当前状态为核心的课程项目推进平台。',
+    description: '确认后，顾问可引用这条要点。',
   },
   {
     id: 'plan',
     label: '推进任务',
-    context: '下一步 · 数据准备',
-    title: '核对站点编号与时间字段',
-    description: '完成标准：提交一张字段核对表，标出缺失的站点编号和无法解析的时间。',
+    context: '下一步 · 功能验收',
+    title: '验收材料要点的批量确认',
+    description: '完成标准是核对原文、批量确认，再刷新资料页检查确认状态是否保留。',
   },
 ]
 const preview = ref(previewSteps[0]!)
@@ -102,8 +103,8 @@ watch(connectionError, (value) => {
     <section class="login-preview" aria-labelledby="preview-title">
       <div class="preview-card">
         <header class="preview-head">
-          <h2 id="preview-title">校园共享单车需求预测</h2>
-          <span>示例项目</span>
+          <h2 id="preview-title"><span>《大数据分析实践》</span><span>智慧课程平台</span></h2>
+          <small>操作示例</small>
         </header>
         <ol class="preview-steps" aria-label="示例项目操作步骤">
           <li v-for="(step, index) in previewSteps" :key="step.id">
@@ -117,6 +118,7 @@ watch(connectionError, (value) => {
           <div :key="preview.id" class="preview-result">
             <p>{{ preview.context }}</p>
             <h3>{{ preview.title }}</h3>
+            <blockquote v-if="preview.quote">{{ preview.quote }}</blockquote>
             <p>{{ preview.description }}</p>
           </div>
         </div>
@@ -138,9 +140,8 @@ watch(connectionError, (value) => {
 .login::before {
   content: "";
   grid-area: 1 / 1 / -1 / 2;
-  background:
-    radial-gradient(ellipse at 95% 72%, color-mix(in srgb, var(--accent-bright) 68%, var(--accent-deep)), transparent 62%),
-    linear-gradient(150deg, var(--brand-night) 22%, var(--accent-deep) 100%);
+  background: var(--bg);
+  border-inline-end: 1px solid var(--line);
 }
 .login-intro,
 .login-preview,
@@ -152,7 +153,7 @@ watch(connectionError, (value) => {
 .login-intro {
   grid-row: 2;
   padding-block: var(--s5) var(--s6);
-  color: var(--on-accent);
+  color: var(--ink);
 }
 .login-brand {
   display: flex;
@@ -160,16 +161,12 @@ watch(connectionError, (value) => {
   gap: var(--s3);
   margin-bottom: clamp(var(--s6), 4vw, var(--s8));
 }
-.login-brand .brand-mark {
-  background: var(--brand-marker);
-  color: var(--on-accent);
-}
 .login-brand b,
 .login-brand small {
   display: block;
 }
 .login-brand small {
-  color: var(--brand-soft-ink);
+  color: var(--ink-3);
   font-size: var(--fs-label);
 }
 .login-intro h1 {
@@ -180,7 +177,7 @@ watch(connectionError, (value) => {
 }
 .login-sub {
   margin-top: var(--s4);
-  color: var(--brand-soft-ink);
+  color: var(--ink-2);
   font-size: var(--fs-card);
 }
 .login-preview { grid-row: 3; }
@@ -201,7 +198,8 @@ watch(connectionError, (value) => {
   font-size: var(--fs-card);
   line-height: var(--lh-tight);
 }
-.preview-head span {
+.preview-head h2 span { display: inline-block; }
+.preview-head small {
   flex: none;
   color: var(--ink-3);
   font-size: var(--fs-label);
@@ -235,10 +233,11 @@ watch(connectionError, (value) => {
 }
 .preview-steps button:hover,
 .preview-steps button[aria-pressed="true"] {
-  background: var(--accent-soft);
+  background: var(--surface-2);
   color: var(--accent-deep);
 }
 .preview-steps button[aria-pressed="true"] {
+  background: var(--accent-soft);
   border-bottom-color: var(--accent);
   font-weight: 600;
 }
@@ -258,7 +257,7 @@ watch(connectionError, (value) => {
   color: var(--on-accent);
 }
 .preview-content {
-  min-height: 142px;
+  min-height: 170px;
   padding: var(--s4) var(--s5) var(--s5);
 }
 .preview-result { animation: preview-in var(--dur-2) var(--ease); }
@@ -279,11 +278,19 @@ watch(connectionError, (value) => {
   font-size: var(--fs-card);
   overflow-wrap: anywhere;
 }
+.preview-result blockquote {
+  margin: var(--s2) 0;
+  padding: var(--s2) var(--s3);
+  border-inline-start: 1px solid var(--accent-line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--fs-list);
+}
 .login-foot {
   grid-row: 4;
   align-self: end;
   padding-block: var(--s5);
-  color: var(--brand-soft-ink);
+  color: var(--ink-3);
   font-size: var(--fs-hint);
 }
 
@@ -295,6 +302,7 @@ watch(connectionError, (value) => {
   padding: var(--s6) var(--intro-padding);
 }
 .login-form-wrap { width: min(100%, 420px); }
+.login-form-wrap :deep(.auth-form input:not(:focus)) { border-color: var(--control-line); }
 .login-notice { margin-bottom: var(--s5); }
 .login-local {
   margin-top: var(--s5);
@@ -313,15 +321,22 @@ watch(connectionError, (value) => {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto auto 1fr;
   }
-  .login::before { grid-area: 1 / 1; }
+  .login::before {
+    grid-area: 1 / 1;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--line);
+  }
   .login-intro { grid-row: 1; padding-block: var(--s4) var(--s5); }
   .login-brand { margin-bottom: var(--s3); }
-  .login-intro h1 { font-size: clamp(27px, 5vw, 38px); }
+  .login-intro h1 {
+    font-size: clamp(27px, 5vw, 38px);
+    text-wrap: balance;
+  }
   .login-intro h1 br { display: none; }
   .login-sub { margin-top: var(--s2); font-size: var(--fs-body); }
   .login-main { grid-area: 2 / 1; padding-block: var(--s5) var(--s6); }
   .login-preview,
-  .login-foot { background: var(--accent-soft); }
+  .login-foot { background: var(--bg); }
   .login-preview { padding-top: var(--s5); }
   .preview-card { margin-inline: auto; }
   .login-foot { color: var(--ink-3); align-self: stretch; text-align: center; }
