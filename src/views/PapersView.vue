@@ -406,8 +406,8 @@ function loadedText(): string {
 </template>
 
 <style scoped>
-.search-options { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin-top: var(--s3); }
-.search-options label { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-hint); }
+.search-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s5); margin-top: var(--s3); }
+.search-options label { display: flex; align-items: center; gap: var(--s2); margin: 0; font-size: var(--fs-hint); }
 .search-options label span { white-space: nowrap; flex: none; }
 .search-options select { width: auto; min-width: 0; }
 .search-alternative { margin-top: var(--s4); }
