@@ -42,6 +42,9 @@ Node 20.19+ 或 22.12+（Vite 8 的要求）。
 [部署文档](docs/deployment/backend-sqlite.md)；前端通过 `VITE_API_BASE_URL` 指向 API 域名（不含 `/api`）。
 **生产构建必须带 `VITE_API_BASE_URL`**，否则产物指向 127.0.0.1:8080。
 
+验收期间，`.env.production` 中的 `VITE_CLOUD_ENABLED=false` 让生产前端直接进入本地工作台。
+恢复云端入口时改为 `true`，重新构建并发布前端。
+
 `npm test` 只跑离线单测。本地真实后端集成测试是 opt-in 的，见
 [本地 V3 后端集成测试](docs/integration-v3-local.md)。
 

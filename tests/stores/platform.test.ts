@@ -78,6 +78,30 @@ beforeEach(() => {
 })
 
 describe('启动会话只初始化一次', () => {
+  it('关闭云端入口时直接进入本地项目，跳过会话请求并拒绝登录注册', async () => {
+    vi.stubEnv('VITE_CLOUD_ENABLED', 'false')
+    try {
+      seedLocalProject()
+      const localBefore = localStorage.getItem(LOCAL_PROJECTS_KEY)
+      const fetchMock = installFetch(() => undefined)
+      const platform = usePlatformStore()
+
+      expect(await platform.initialize()).toMatchObject({ ok: true })
+      expect(platform.initialized).toBe(true)
+      expect(platform.hasLocalProjects).toBe(true)
+      expect(await platform.login('student', 'test-password')).toMatchObject({ ok: false, code: 'CLOUD_DISABLED' })
+      expect(await platform.register({
+        account: 'student', displayName: '学生', password: 'test-password', inviteCode: 'test-invite',
+      })).toMatchObject({ ok: false, code: 'CLOUD_DISABLED' })
+      platform.useCloudSource()
+      expect(platform.source).toBe('local')
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(localStorage.getItem(LOCAL_PROJECTS_KEY)).toBe(localBefore)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('恢复已有登录时尊重本地模式，直到用户明确切回云端', async () => {
     installFetch((url) => {
       if (url.endsWith('/api/auth/me')) return meResponse()

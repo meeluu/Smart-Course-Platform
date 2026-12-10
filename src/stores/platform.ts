@@ -48,12 +48,16 @@ function failure<T = never>(error: V3ApiError): ActionResult<T> {
   return { ok: false, code: error.code, message: error.message }
 }
 
+function cloudDisabled(): ActionResult<never> {
+  return failure(makeV3Error('CLOUD_DISABLED', { message: '云端项目入口暂时关闭，可以继续使用本地项目。' }))
+}
+
 export const usePlatformStore = defineStore('platform', () => {
   const session = useSessionStore()
   const cloud = useCloudStore()
   const migration = useMigrationStore()
   const workbench = useWorkbenchStore()
-  const { localMode, continueLocally, requireLogin } = useAppMode()
+  const { cloudEnabled, localMode, continueLocally, requireLogin } = useAppMode()
 
   /** 当前工作台展示的是哪一类项目；不是“数据副本” */
   const source = ref<ProjectSource>('local')
@@ -120,6 +124,12 @@ export const usePlatformStore = defineStore('platform', () => {
     if (initialized.value && lastInitResult !== null) return lastInitResult
     if (initPromise !== null) return initPromise
 
+    if (!cloudEnabled) {
+      initialized.value = true
+      lastInitResult = { ok: true, data: session.auth }
+      return lastInitResult
+    }
+
     initError.value = null
     initPromise = (async () => {
       const result = await session.restoreSession(options)
@@ -153,6 +163,7 @@ export const usePlatformStore = defineStore('platform', () => {
     password: string,
     options: SessionApiOptions = {},
   ): Promise<ActionResult<AuthSnapshot>> {
+    if (!cloudEnabled) return cloudDisabled()
     const result = await session.login(account, password, options)
     if (result.ok) useCloudSource()
     return result
@@ -162,6 +173,7 @@ export const usePlatformStore = defineStore('platform', () => {
     input: { account: string; displayName: string; password: string; inviteCode: string },
     options: SessionApiOptions = {},
   ): Promise<ActionResult<AuthSnapshot>> {
+    if (!cloudEnabled) return cloudDisabled()
     const result = await session.register(input, options)
     if (result.ok) useCloudSource()
     return result
@@ -246,7 +258,7 @@ export const usePlatformStore = defineStore('platform', () => {
 
   /** 进入云端界面；具体项目仍由页面通过 selectCloudProject 选择 */
   function useCloudSource(): void {
-    if (!session.isAuthenticated) return
+    if (!cloudEnabled || !session.isAuthenticated) return
     requireLogin()
     source.value = 'cloud'
   }
@@ -283,6 +295,7 @@ export const usePlatformStore = defineStore('platform', () => {
   watch(
     () => session.status,
     (status) => {
+      if (!cloudEnabled) return
       if (status === 'authenticated') source.value = localMode.value ? 'local' : 'cloud'
       else if (status === 'unauthenticated') source.value = 'local'
     },

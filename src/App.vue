@@ -20,7 +20,7 @@ import { failedPage, reloadFailedPage } from '@/router'
 const store = useWorkbenchStore()
 const platform = usePlatformStore()
 const route = useRoute()
-const { localMode, continueLocally } = useAppMode()
+const { cloudEnabled, localMode, continueLocally } = useAppMode()
 useScrollReveal(route)
 
 const migrationBusy = ref(false)
@@ -39,9 +39,9 @@ const SECONDARY_NAV = [
 ]
 
 const showLogin = computed(
-  () => platform.initialized && !platform.isAuthenticated && !localMode.value,
+  () => cloudEnabled && platform.initialized && !platform.isAuthenticated && !localMode.value,
 )
-const showStartup = computed(() => !platform.initialized && !localMode.value)
+const showStartup = computed(() => cloudEnabled && !platform.initialized && !localMode.value)
 const retryingProject = ref(false)
 const showProjectStatus = computed(() =>
   route.path !== '/account' && platform.isCloudSource && platform.cloudProject === null &&
@@ -76,6 +76,7 @@ function focusMain(): void {
 }
 const accountName = computed(() => (platform.isAuthenticated ? platform.displayName : '本地模式'))
 const accountInitial = computed(() => accountName.value.slice(0, 1))
+const accountLinkLabel = computed(() => cloudEnabled ? `账号与数据，${accountName.value}` : '项目数据')
 
 /** 项目切换器只在当前来源下工作；换来源在账号页 */
 const projectOptions = computed(() =>
@@ -178,9 +179,9 @@ watch(
         </div>
 
         <div class="header-right">
-          <RouterLink to="/account" class="account-btn" :aria-label="'账号与数据，' + accountName">
+          <RouterLink to="/account" class="account-btn" :aria-label="accountLinkLabel">
             <span class="account-avatar" aria-hidden="true">{{ accountInitial }}</span>
-            <span class="account-name">{{ accountName }}</span>
+            <span class="account-name">{{ cloudEnabled ? accountName : '项目数据' }}</span>
             <span v-if="platform.isAuthenticated" class="tag" :class="platform.isCloudSource ? 'accent' : ''">
               {{ platform.isCloudSource ? '云端' : '本地' }}
             </span>

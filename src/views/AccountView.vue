@@ -16,7 +16,7 @@ import { useWorkbenchStore } from '@/stores/workbench'
  */
 const platform = usePlatformStore()
 const workbench = useWorkbenchStore()
-const { localMode } = useAppMode()
+const { cloudEnabled, localMode } = useAppMode()
 const { isCloud, hasProject } = useActiveProject()
 
 const authError = ref('')
@@ -90,13 +90,14 @@ function resetOnboarding(): void {
 <template>
   <header class="page-head">
     <div class="page-head-main">
-      <h1>账号与数据</h1>
-      <p>账号决定项目存在哪里：云端换设备能接上，本地只在这台电脑的浏览器里。</p>
+      <h1>{{ cloudEnabled ? '账号与数据' : '项目数据' }}</h1>
+      <p v-if="cloudEnabled">账号决定项目存在哪里：云端换设备能接上，本地只在这台电脑的浏览器里。</p>
+      <p v-else>查看本地项目的数据保存方式，并导出项目快照。</p>
     </div>
   </header>
 
   <!-- 1. 账号：全宽主卡，状态与动作在同一层 -->
-  <section class="card">
+  <section v-if="cloudEnabled" class="card">
     <div class="card-h">
       账号
       <span class="spacer"></span>
@@ -138,7 +139,7 @@ function resetOnboarding(): void {
     <section class="card">
       <div class="card-h">项目存在哪里</div>
       <div class="card-b">
-        <div class="source-list">
+        <div v-if="cloudEnabled" class="source-list">
           <button
             class="source-option"
             type="button"
@@ -162,7 +163,8 @@ function resetOnboarding(): void {
             <em v-if="!isCloud">当前使用</em>
           </button>
         </div>
-        <p v-if="localMode && !platform.isAuthenticated" class="hint">
+        <p v-else class="hint">验收期间使用本地项目。项目数据保存在当前浏览器里。</p>
+        <p v-if="cloudEnabled && localMode && !platform.isAuthenticated" class="hint">
           现在处于本地模式。想改用云端项目，在上面的「账号」里登录即可。
         </p>
       </div>

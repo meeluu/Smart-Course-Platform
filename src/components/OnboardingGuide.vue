@@ -10,6 +10,9 @@
  *   3. 不挡住页面：它是内容区顶部的一张卡，不是遮罩弹窗，下面的工作台照常可点。
  */
 import { onMounted, ref } from 'vue'
+import { useAppMode } from '@/composables/useAppMode'
+
+const { cloudEnabled } = useAppMode()
 
 /** 跳过状态只存一个布尔值，不做版本迁移：引导改版时换 key 即可重新出现一次 */
 const STORAGE_KEY = 'scp.onboarding.v5.dismissed'
@@ -21,7 +24,9 @@ const STEPS = [
   },
   {
     title: '把项目拆成阶段和任务',
-    text: '在「计划」写清阶段的完成标准，再拆出几次工作能做完的任务。云端项目可以生成阶段候选，由你确认。',
+    text: cloudEnabled
+      ? '在「计划」写清阶段的完成标准，再拆出几次工作能做完的任务。云端项目可以生成阶段候选，由你确认。'
+      : '在「计划」新建阶段并写清完成标准。需要拆任务时，可以到「顾问」查看和认领建议。',
   },
   {
     title: '每做完一步，记一条',

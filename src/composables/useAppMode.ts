@@ -39,5 +39,6 @@ export function useAppMode() {
     localMode.value = false
   }
 
-  return { localMode, continueLocally, requireLogin }
+  const cloudEnabled = import.meta.env.VITE_CLOUD_ENABLED !== 'false'
+  return { cloudEnabled, localMode, continueLocally, requireLogin }
 }

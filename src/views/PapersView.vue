@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAppMode } from '@/composables/useAppMode'
 import { usePlatformStore } from '@/stores/platform'
 import { useCloudStore } from '@/stores/cloud'
 import { useWorkbenchStore } from '@/stores/workbench'
@@ -27,6 +28,7 @@ const platform = usePlatformStore()
 const cloud = useCloudStore()
 const workbench = useWorkbenchStore()
 const router = useRouter()
+const { cloudEnabled } = useAppMode()
 
 const isCloud = computed(() => platform.isCloudSource === true)
 const cloudProject = computed(() => platform.cloudProject)
@@ -224,7 +226,9 @@ function loadedText(): string {
       <div class="card-b">
         <div class="notice notice-info">
           <div class="notice-text">
-            真实论文检索需要登录后使用<strong>云端项目</strong>（检索要校验项目归属）。
+            <template v-if="cloudEnabled">
+              真实论文检索需要登录后使用<strong>云端项目</strong>（检索要校验项目归属）。
+            </template>
             填写方向后可以复制提示词。建议到学术数据库核对论文标题与 DOI。
           </div>
         </div>
