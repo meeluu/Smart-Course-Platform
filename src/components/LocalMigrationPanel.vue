@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { LocalMigrationCandidate } from '@/types/platform'
 
 const props = defineProps<{
@@ -14,13 +15,17 @@ const emit = defineEmits<{
   dismiss: []
 }>()
 
+const remainingCandidates = computed(() =>
+  props.candidates.filter((candidate) => candidate.status !== 'succeeded'),
+)
+
 function candidateLabel(candidate: LocalMigrationCandidate): string {
   return `${candidate.name} · ${candidate.taskCount} 个任务 · ${candidate.evidenceCount} 条工作记录`
 }
 </script>
 
 <template>
-  <section v-if="props.candidates.length" class="migration-panel card" aria-labelledby="migration-title">
+  <section v-if="remainingCandidates.length" class="migration-panel card" aria-labelledby="migration-title">
     <div class="card-h">
       <span id="migration-title">发现本地项目</span>
       <span class="tag" style="background:var(--warn-soft);color:var(--warn);border:1px solid var(--warn-line);">
@@ -32,7 +37,7 @@ function candidateLabel(candidate: LocalMigrationCandidate): string {
         登录后发现以下浏览器本地项目。只有你明确确认后，平台才会迁移到当前账号；迁移失败时本地数据仍会保留。
       </p>
       <p v-if="props.error" class="migration-error" role="alert">{{ props.error }}</p>
-      <div v-for="candidate in props.candidates" :key="candidate.localProjectId" class="migration-row">
+      <div v-for="candidate in remainingCandidates" :key="candidate.localProjectId" class="migration-row">
         <div>
           <strong>{{ candidate.name }}</strong>
           <p>{{ candidateLabel(candidate) }}</p>
@@ -56,7 +61,6 @@ function candidateLabel(candidate: LocalMigrationCandidate): string {
             :disabled="props.busy"
             @click="emit('retry', candidate.localProjectId)"
           >重试</button>
-          <span v-else-if="candidate.status === 'succeeded'" class="migration-ok">已迁移</span>
         </div>
       </div>
       <button class="btn" type="button" @click="emit('dismiss')">稍后处理</button>
@@ -71,6 +75,5 @@ function candidateLabel(candidate: LocalMigrationCandidate): string {
 .migration-row p { margin-top:4px; font-size:12px; color:var(--ink-4); }
 .migration-actions { flex-shrink:0; }
 .migration-error { color:var(--warn) !important; }
-.migration-ok { color:var(--ok); font-size:12px; }
 @media (max-width:560px) { .migration-row { align-items:flex-start; flex-direction:column; } }
 </style>

@@ -48,4 +48,31 @@ describe('LocalMigrationPanel', () => {
     await wrapper.get('button').trigger('click')
     expect(wrapper.emitted('retry')).toEqual([['local-project-1']])
   })
+
+  it('重新读取时只有已迁移项目则不出现卡片', () => {
+    const wrapper = mount(LocalMigrationPanel, {
+      props: { candidates: [{ ...candidate, status: 'succeeded' }], status: 'succeeded' },
+    })
+
+    expect(wrapper.find('.migration-panel').exists()).toBe(false)
+  })
+
+  it('待处理项目保留操作入口，最后一项成功后自动收起', async () => {
+    const migrated = { ...candidate, name: '已迁移的项目', status: 'succeeded' as const }
+    const pending = { ...candidate, localProjectId: 'local-project-2', name: '待迁移的项目' }
+    const wrapper = mount(LocalMigrationPanel, {
+      props: { candidates: [migrated, pending], status: 'pending-confirmation' },
+    })
+
+    expect(wrapper.text()).not.toContain(migrated.name)
+    expect(wrapper.text()).toContain(pending.name)
+    await wrapper.get('button.primary').trigger('click')
+    expect(wrapper.emitted('confirm')).toEqual([[pending.localProjectId]])
+
+    await wrapper.setProps({
+      candidates: [migrated, { ...pending, status: 'succeeded' }],
+      status: 'succeeded',
+    })
+    expect(wrapper.find('.migration-panel').exists()).toBe(false)
+  })
 })

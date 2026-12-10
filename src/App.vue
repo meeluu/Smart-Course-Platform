@@ -23,7 +23,6 @@ const route = useRoute()
 const { localMode, continueLocally } = useAppMode()
 useScrollReveal(route)
 
-const migrationVisible = ref(false)
 const migrationBusy = ref(false)
 const migrationErrorText = computed(() => platform.migrationError?.message ?? '')
 
@@ -109,27 +108,18 @@ async function selectProject(event: Event): Promise<void> {
   store.selectProject(value)
 }
 
-function inspectMigration(): void {
-  const candidates = platform.detectLocalMigration()
-  migrationVisible.value = candidates.length > 0
-}
-
 async function migrate(projectId: string, retry = false): Promise<void> {
   migrationBusy.value = true
-  const result = retry
-    ? await platform.retryLocalMigration(projectId)
-    : await platform.confirmLocalMigration(projectId)
-  migrationBusy.value = false
-  if (!result.ok) return
-  migrationVisible.value = platform.migrationCandidates.some(
-    (item) => item.status === 'pending-confirmation' || item.status === 'failed',
-  )
-  if (result.data.projectId !== '') await platform.selectCloudProject(result.data.projectId)
-}
-
-function useLocalProjects(): void {
-  migrationVisible.value = false
-  platform.useLocalSource()
+  try {
+    const result = retry
+      ? await platform.retryLocalMigration(projectId)
+      : await platform.confirmLocalMigration(projectId)
+    if (result.ok && result.data.projectId !== '' && platform.isCloudSource) {
+      await platform.selectCloudProject(result.data.projectId)
+    }
+  } finally {
+    migrationBusy.value = false
+  }
 }
 
 onMounted(() => {
@@ -139,9 +129,9 @@ onMounted(() => {
 watch(
   () => [platform.isAuthenticated, platform.isCloudSource] as const,
   ([authenticated, isCloud]) => {
-    if (authenticated && isCloud) inspectMigration()
-    else migrationVisible.value = false
+    if (authenticated && isCloud) platform.detectLocalMigration()
   },
+  { immediate: true },
 )
 
 watch(
@@ -230,14 +220,14 @@ watch(
       </div>
 
       <LocalMigrationPanel
-        v-if="platform.isAuthenticated && migrationVisible"
+        v-if="platform.isAuthenticated && platform.isCloudSource"
         :candidates="platform.migrationCandidates"
         :status="platform.migrationStatus"
         :error="migrationErrorText"
         :busy="migrationBusy"
         @confirm="migrate"
         @retry="(projectId) => migrate(projectId, true)"
-        @dismiss="useLocalProjects"
+        @dismiss="platform.useLocalSource()"
       />
       <!-- 引导只挂在总览：进到其它页说明已经会用，不再重复打扰 -->
       <section v-if="!showStartup && failedPage" class="card" aria-label="页面读取失败">
