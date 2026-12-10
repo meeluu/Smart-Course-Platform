@@ -469,7 +469,9 @@ export function buildLocalMigrationRequest(
       clientId: item.id,
       taskClientId: item.taskId !== null && taskIds.has(item.taskId) ? item.taskId : null,
       milestoneClientId:
-        item.taskId !== null ? (taskMilestone.get(item.taskId) ?? null) : null,
+        item.taskId !== null
+          ? (taskMilestone.get(item.taskId) ?? null)
+          : (milestoneByKey.get(normalizeMilestoneName(item.milestoneName ?? ''))?.clientId ?? null),
       submissionId:
         item.submissionId !== null && /^[\x21-\x7E]{8,64}$/.test(item.submissionId)
           ? item.submissionId

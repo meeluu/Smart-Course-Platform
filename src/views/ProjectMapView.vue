@@ -43,7 +43,7 @@ function milestoneBadge(milestone: Milestone, index: number) {
 function milestoneSubText(milestone: Milestone): string {
   const status = milestoneStatusText(milestone.s)
   const sub = (milestone.sub ?? '').trim()
-  return sub === '' || sub === status ? status : `${status} · ${sub}`
+  return milestone.s === 'done' || ['', '未开始', '进行中', '已完成'].includes(sub) ? status : `${status} · ${sub}`
 }
 
 function switchProject(event: Event) {

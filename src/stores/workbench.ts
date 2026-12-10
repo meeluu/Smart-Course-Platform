@@ -1958,6 +1958,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
           ? modern.submissionId
           : createRequestId(),
         taskId: normalizeNullable(modern.taskId),
+        milestoneName: normalizeNullable(modern.milestoneName),
         didWhat: modern.didWhat ?? '',
         foundWhat: normalizeNullable(modern.foundWhat),
         stillUnsure: normalizeNullable(modern.stillUnsure),
@@ -1986,7 +1987,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
    * 契约 3.2：submitEvidence。
    *
    * - `complete: false`：只保存证据（必要时生成 open 疑问），**不把任务置为 done**；
-   * - `complete: true`：校验必填后把 `doing` 任务置为 `done`，进度由已完成任务重新推导；
+   * - `complete: true`：完成所选的进行中任务，或通过工作记录确认所选阶段完成；
    * - `submissionId` 是幂等键，重复提交不重复写入、不重复建疑问、不重复加活跃度、不递增 revision；
    * - 证据先落盘成功，再去请求建议；建议失败不回滚证据（契约 5.2）。
    */
@@ -2020,6 +2021,14 @@ export const useWorkbenchStore = defineStore('workbench', () => {
       }
     }
 
+    if (normalized.taskId !== null && normalized.milestoneName != null) {
+      return localFailure('INVALID_INPUT', '每条记录只能关联一个阶段或任务')
+    }
+    const milestone = project.ms.find((item) => item.t === normalized.milestoneName)
+    if (normalized.milestoneName != null && milestone === undefined) {
+      return localFailure('NOT_FOUND', '阶段不存在')
+    }
+
     // 任务归属校验
     let task: Task | null = null
     if (normalized.taskId !== null) {
@@ -2033,8 +2042,8 @@ export const useWorkbenchStore = defineStore('workbench', () => {
       task = hit.task
     }
 
-    if (normalized.complete && task === null) {
-      return localFailure('INVALID_INPUT', '确认完成时需要指定一个任务')
+    if (normalized.complete && task === null && milestone === undefined) {
+      return localFailure('INVALID_INPUT', '确认完成时需要选择一个阶段或任务')
     }
     // 契约 3.2：确认完成只做 doing → done。todo 任务必须先认领，不做隐式推进
     if (normalized.complete && task !== null && task.status === 'todo') {
@@ -2059,12 +2068,17 @@ export const useWorkbenchStore = defineStore('workbench', () => {
       }
     }
 
+    if (normalized.complete && milestone?.s === 'done') {
+      return localFailure('INVALID_INPUT', '该阶段已经完成')
+    }
     const timestamp = nowIso()
     const evidence: Evidence = {
       id: createEvidenceId(),
       projectId: project.projectId,
       submissionId: normalized.submissionId,
       taskId: normalized.taskId,
+      ...(milestone === undefined ? {} : { milestoneName: milestone.t }),
+      ...(normalized.complete && milestone !== undefined ? { completesMilestone: true } : {}),
       didWhat,
       foundWhat: normalized.foundWhat ?? null,
       stillUnsure: normalized.stillUnsure ?? null,
@@ -2094,7 +2108,7 @@ export const useWorkbenchStore = defineStore('workbench', () => {
         doubtId = doubt.id
       }
 
-      // 确认完成：只做 doing → done；进度由 syncMilestones 按已完成任务重新推导
+      // 单个任务的确认仍只做 doing → done。阶段的人工确认来自工作记录。
       if (normalized.complete && task !== null && task.status === 'doing') {
         task.status = 'done'
         task.updatedAt = timestamp
@@ -2117,7 +2131,8 @@ export const useWorkbenchStore = defineStore('workbench', () => {
       projectRevision: project.projectRevision,
     }
 
-    toast(normalized.complete ? '工作记录已提交，任务已标记完成' : '工作记录已提交，AI 已更新项目状态')
+    const completedSubject = milestone === undefined ? '任务' : '阶段'
+    toast(normalized.complete ? `工作记录已提交，${completedSubject}已标记完成` : '工作记录已提交，AI 已更新项目状态')
 
     // 契约 5.2：证据先落盘，再请求建议；建议失败不回滚证据、不改 revision
     await refreshRecommendations()

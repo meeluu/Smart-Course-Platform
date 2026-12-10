@@ -608,11 +608,13 @@ export interface SubmitEvidenceInput {
   /** 幂等键：前端每次提交生成一次 */
   submissionId: string
   taskId: string | null
+  /** 直接关联本地阶段时，taskId 为 null。 */
+  milestoneName?: string | null
   didWhat: string
   foundWhat?: string | null
   stillUnsure?: string | null
   attachmentName?: string | null
-  /** true = 确认完成（doing → done）；false = 只记录进展 */
+  /** true = 确认所选阶段或任务完成；false = 只记录进展 */
   complete: boolean
 }
 

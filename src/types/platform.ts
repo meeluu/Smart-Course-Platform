@@ -108,6 +108,9 @@ export interface Evidence {
   projectId: string
   submissionId: string
   taskId: string | null
+  milestoneName?: string
+  /** 本地阶段由使用者核对完成标准后确认完成。 */
+  completesMilestone?: true
   didWhat: string
   foundWhat: string | null
   stillUnsure: string | null

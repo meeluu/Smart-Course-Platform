@@ -98,13 +98,15 @@ export function deriveDoubtSnapshots(project: Project, reference: Date): DoubtSn
 
 /* ---------------------------------------------------------------- 旧页面投影 */
 
-/** 一条证据拼成旧时间线用的文本：`【任务名】完成了什么；发现：…；待定：…；附件：…` */
+/** 一条工作记录拼成带有关联阶段或任务的时间线文本。 */
 export function composeEvidenceText(project: Project, evidence: Evidence): string {
   const task =
     evidence.taskId === null
       ? undefined
       : (project.tasks ?? []).find((item) => item.id === evidence.taskId)
-  const label = task === undefined ? '其他进展' : task.title
+  const label = evidence.milestoneName
+    ? `${evidence.completesMilestone ? '阶段已完成' : '阶段进展'} · ${evidence.milestoneName}`
+    : (task?.title ?? '其他进展')
 
   const parts = [evidence.didWhat]
   const foundWhat = normalizeNullable(evidence.foundWhat)

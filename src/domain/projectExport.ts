@@ -155,6 +155,8 @@ export interface ExportedEvidence {
   id: string
   submissionId: string
   taskId: string | null
+  milestoneName?: string
+  completesMilestone?: true
   didWhat: string
   foundWhat: string | null
   stillUnsure: string | null
@@ -427,6 +429,8 @@ function copyEvidence(record: Evidence): ExportedEvidence {
     id: record.id,
     submissionId: record.submissionId,
     taskId: record.taskId,
+    ...(record.milestoneName === undefined ? {} : { milestoneName: record.milestoneName }),
+    ...(record.completesMilestone === true ? { completesMilestone: true } : {}),
     didWhat: record.didWhat,
     foundWhat: record.foundWhat,
     stillUnsure: record.stillUnsure,

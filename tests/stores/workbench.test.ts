@@ -608,6 +608,52 @@ describe('claimTask：认领与进度', () => {
 })
 
 describe('submitEvidence：记录进展与确认完成', () => {
+  it('保存指定阶段的人工完成记录，旧任务状态和后续阶段进度仍独立计算', async () => {
+    vi.stubGlobal('localStorage', createMemoryStorage())
+    const store = freshStore()
+    createProjectWithContentOrThrow(store)
+    const project = currentProject(store)
+    const milestoneName = '选题确认与文献调研'
+    const completion = {
+      submissionId: 'stage-completion-1',
+      taskId: null,
+      milestoneName,
+      didWhat: '已经逐条核对阶段产出',
+      complete: true,
+    }
+
+    const progress = await store.submitEvidence({ ...completion, submissionId: 'stage-progress-1', complete: false })
+    expect(progress.ok).toBe(true)
+    expect(project.ms[0]?.s).toBe('cur')
+    expect(project.evidenceRecords[0]).toMatchObject({ milestoneName, taskId: null })
+
+    const result = await store.submitEvidence(completion)
+    expect(result.ok).toBe(true)
+    expect(project.ms[0]).toMatchObject({ t: milestoneName, s: 'done', p: 100 })
+    expect(project.ms[1]?.s).toBe('cur')
+    expect(project.tasks.every((task) => task.status === 'todo')).toBe(true)
+    expect(project.evidenceRecords[1]).toMatchObject({ milestoneName, completesMilestone: true, taskId: null })
+
+    const reloadedStore = freshStore()
+    const reloadedProject = currentProject(reloadedStore)
+    expect(reloadedProject.ms[0]).toMatchObject({ s: 'done', p: 100 })
+    expect(reloadedProject.evidence.map((item) => item.text)).toContain('【阶段已完成 · 选题确认与文献调研】已经逐条核对阶段产出')
+    expect(await reloadedStore.submitEvidence(completion)).toMatchObject({ ok: true, data: { deduplicated: true } })
+    expect(reloadedProject.evidenceRecords).toHaveLength(2)
+  })
+
+  it('允许直接完成还没有任务的阶段', async () => {
+    const store = freshStore()
+    createBlankProjectOrThrow(store)
+    expect(store.addMilestone({ name: '规则确认', doneCriteria: '提交规则参数表' }).ok).toBe(true)
+    const result = await store.submitEvidence({
+      submissionId: 'stage-no-task', taskId: null, milestoneName: '规则确认',
+      didWhat: '规则参数表已完成', complete: true,
+    })
+    expect(result.ok).toBe(true)
+    expect(currentProject(store).ms[0]).toMatchObject({ s: 'done', p: 100 })
+  })
+
   it('complete 为 false 时保存证据但不完成任务', async () => {
     const store = freshStore()
     createProjectWithContentOrThrow(store)

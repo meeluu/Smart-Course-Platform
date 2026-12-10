@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { milestoneStatusText } from '@/domain/progress'
 import type { SubmitEvidenceInput } from '@/domain/recommendation'
-import type { Task } from '@/types/platform'
+import type { Milestone, Task } from '@/types/platform'
 
 const props = defineProps<{
   tasks: Task[]
+  milestones: Milestone[]
   projectKey: string
   submitting?: boolean
 }>()
@@ -14,7 +16,7 @@ const emit = defineEmits<{ submit: [input: SubmitEvidenceInput] }>()
 type EvidenceMode = 'progress' | 'complete'
 
 const mode = ref<EvidenceMode>('progress')
-const taskId = ref('')
+const target = ref('')
 const didWhat = ref('')
 const foundWhat = ref('')
 const stillUnsure = ref('')
@@ -23,7 +25,14 @@ const attachmentInput = ref<HTMLInputElement | null>(null)
 const submissionId = ref(newSubmissionId())
 
 const taskOptions = computed(() => props.tasks.filter((task) => task.status !== 'done'))
-const selectedTask = computed(() => props.tasks.find((task) => task.id === taskId.value))
+const selectedTask = computed(() => taskOptions.value.find((task) => `task:${task.id}` === target.value))
+const selectedMilestone = computed(() => props.milestones.find((milestone) => `stage:${milestone.t}` === target.value))
+const canComplete = computed(() => selectedMilestone.value
+  ? selectedMilestone.value.s !== 'done'
+  : selectedTask.value?.status === 'doing')
+const unfinishedMilestoneTasks = computed(() => taskOptions.value.filter((task) =>
+  task.milestone === selectedMilestone.value?.t,
+).length)
 
 function newSubmissionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -34,7 +43,7 @@ function newSubmissionId(): string {
 
 function reset() {
   mode.value = 'progress'
-  taskId.value = ''
+  target.value = ''
   didWhat.value = ''
   foundWhat.value = ''
   stillUnsure.value = ''
@@ -49,10 +58,12 @@ function chooseFile(event: Event) {
 }
 
 function submit() {
+  if (props.submitting || (mode.value === 'complete' && !canComplete.value)) return
   const foundParts = [foundWhat.value.trim()].filter((value) => value !== '')
   emit('submit', {
     submissionId: submissionId.value,
-    taskId: taskId.value || null,
+    taskId: selectedTask.value?.id ?? null,
+    milestoneName: selectedMilestone.value?.t ?? null,
     didWhat: didWhat.value,
     foundWhat: foundParts.length > 0 ? foundParts.join('；') : null,
     stillUnsure: stillUnsure.value || null,
@@ -71,12 +82,19 @@ defineExpose({ reset })
 
 <template>
   <form class="evidence-form" @submit.prevent="submit">
-    <label for="evidence-task">对应任务</label>
-    <select id="evidence-task" v-model="taskId" class="proj-select">
-      <option value="">其他进展（不关联任务）</option>
-      <option v-for="task in taskOptions" :key="task.id" :value="task.id">
-        {{ task.title }} · {{ task.status === 'doing' ? '进行中' : '待认领' }}
-      </option>
+    <label for="evidence-target">对应阶段或任务</label>
+    <select id="evidence-target" v-model="target" class="proj-select" @change="mode = 'progress'">
+      <option value="">其他进展（不关联阶段或任务）</option>
+      <optgroup v-if="milestones.length" label="阶段">
+        <option v-for="milestone in milestones" :key="milestone.t" :value="`stage:${milestone.t}`">
+          {{ milestone.t }} · {{ milestoneStatusText(milestone.s) }}
+        </option>
+      </optgroup>
+      <optgroup v-if="taskOptions.length" label="任务">
+        <option v-for="task in taskOptions" :key="task.id" :value="`task:${task.id}`">
+          {{ task.title }} · {{ task.status === 'doing' ? '进行中' : '待认领' }}
+        </option>
+      </optgroup>
     </select>
 
     <fieldset class="mode-switch">
@@ -93,13 +111,20 @@ defineExpose({ reset })
         type="button"
         class="mode-option complete"
         :class="{ active: mode === 'complete' }"
-        :disabled="props.submitting || selectedTask?.status !== 'doing'"
+        :disabled="props.submitting || !canComplete"
         @click="mode = 'complete'"
       >
-        确认完成
+        {{ selectedMilestone ? '确认完成阶段' : '确认完成' }}
       </button>
     </fieldset>
-    <p v-if="mode === 'complete' && selectedTask" class="mode-hint">
+    <template v-if="selectedMilestone">
+      <p v-if="selectedMilestone.doneCriteria" class="mode-hint">阶段完成标准：{{ selectedMilestone.doneCriteria }}</p>
+      <p v-if="mode === 'complete'" class="mode-hint">
+        保存后会将「{{ selectedMilestone.t }}」标记为已完成。
+        <template v-if="unfinishedMilestoneTasks">该阶段还有 {{ unfinishedMilestoneTasks }} 个任务待单独处理。</template>
+      </p>
+    </template>
+    <p v-else-if="mode === 'complete' && selectedTask" class="mode-hint">
       提交后“{{ selectedTask.title }}”会从进行中变为已完成。
     </p>
     <p v-else-if="mode === 'complete'" class="mode-hint error">确认完成需要先选择一个已认领的进行中任务。</p>
@@ -128,9 +153,13 @@ defineExpose({ reset })
       <button
         class="submit"
         type="submit"
-        :disabled="props.submitting || (mode === 'complete' && selectedTask?.status !== 'doing')"
+        :disabled="props.submitting || (mode === 'complete' && !canComplete)"
       >
-        {{ props.submitting ? '保存中…' : mode === 'complete' ? '保存工作记录并确认完成' : '只保存这次进展' }}
+        <template v-if="props.submitting">保存中…</template>
+        <template v-else-if="mode === 'complete'">
+          {{ selectedMilestone ? '保存工作记录并完成阶段' : '保存工作记录并确认完成' }}
+        </template>
+        <template v-else>只保存这次进展</template>
       </button>
       <span class="form-note">保存工作记录后，系统会再请求下一步建议。</span>
     </div>

@@ -285,7 +285,7 @@ describe('EvidenceForm', () => {
   it('emits separate progress and completion submissions', async () => {
     const task = makeTask()
     const wrapper = mount(EvidenceForm, {
-      props: { tasks: [task], projectKey: task.projectId },
+      props: { tasks: [task], milestones: [], projectKey: task.projectId },
     })
 
     await wrapper.find('#evidence-did').setValue('记录了一次进展')
@@ -296,7 +296,7 @@ describe('EvidenceForm', () => {
       didWhat: '记录了一次进展',
     })
 
-    await wrapper.find('#evidence-task').setValue(task.id)
+    await wrapper.get('#evidence-target').setValue(`task:${task.id}`)
     await wrapper.get('button.mode-option.complete').trigger('click')
     await wrapper.find('#evidence-did').setValue('确认任务完成')
     await wrapper.find('form').trigger('submit')
@@ -310,7 +310,7 @@ describe('EvidenceForm', () => {
   it('keeps the same submissionId across a failed retry', async () => {
     const task = makeTask()
     const wrapper = mount(EvidenceForm, {
-      props: { tasks: [task], projectKey: task.projectId },
+      props: { tasks: [task], milestones: [], projectKey: task.projectId },
     })
 
     await wrapper.find('#evidence-did').setValue('第一次尝试')
@@ -322,17 +322,42 @@ describe('EvidenceForm', () => {
     expect(submissions[0]?.[0]).toEqual(submissions[1]?.[0])
   })
 
-  it('disables completion submission unless the selected task is doing', async () => {
+  it('requires a new completion choice when switching the record target', async () => {
     const doingTask = makeTask('doing')
     const wrapper = mount(EvidenceForm, {
-      props: { tasks: [doingTask], projectKey: doingTask.projectId },
+      props: { tasks: [doingTask], milestones: [], projectKey: doingTask.projectId },
     })
 
-    await wrapper.find('#evidence-task').setValue(doingTask.id)
+    await wrapper.get('#evidence-target').setValue(`task:${doingTask.id}`)
     await wrapper.get('button.mode-option.complete').trigger('click')
-    await wrapper.find('#evidence-task').setValue('')
+    await wrapper.get('#evidence-target').setValue('')
 
-    expect(wrapper.get('button.submit').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button.mode-option.complete').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('button.submit').text()).toBe('只保存这次进展')
+  })
+
+  it('shows the selected stage criteria and submits stage completion without a task', async () => {
+    const wrapper = mount(EvidenceForm, {
+      props: {
+        tasks: [],
+        milestones: [{ t: '规则确认', s: 'todo', p: 0, sub: '未开始', doneCriteria: '提交规则参数表' }],
+        projectKey: 'local-project',
+      },
+    })
+
+    await wrapper.get('#evidence-target').setValue('stage:规则确认')
+    expect(wrapper.text()).toContain('提交规则参数表')
+    expect(wrapper.get('button.mode-option.complete').text()).toBe('确认完成阶段')
+    await wrapper.get('button.mode-option.complete').trigger('click')
+    await wrapper.get('#evidence-did').setValue('规则参数表已核对')
+    await wrapper.get('form').trigger('submit')
+
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
+      taskId: null,
+      milestoneName: '规则确认',
+      complete: true,
+      didWhat: '规则参数表已核对',
+    })
   })
 })
 
@@ -711,14 +736,14 @@ describe('WorkbenchView', () => {
     const secondProjectId = second.projectId
     const wrapper = mount(WorkbenchView)
 
-    await wrapper.get('#evidence-task').setValue(second.taskId)
+    await wrapper.get('#evidence-target').setValue(`task:${second.taskId}`)
     await wrapper.get('#evidence-did').setValue('项目二的进展')
     store.selectProject(firstProjectId)
     await flushPromises()
     await wrapper.vm.$nextTick()
 
     expect((wrapper.get('#evidence-did').element as HTMLTextAreaElement).value).toBe('')
-    expect((wrapper.get('#evidence-task').element as HTMLSelectElement).value).toBe('')
+    expect((wrapper.get('#evidence-target').element as HTMLSelectElement).value).toBe('')
     expect(store.current?.projectId).toBe(firstProjectId)
     expect(store.current?.projectId).not.toBe(secondProjectId)
   })

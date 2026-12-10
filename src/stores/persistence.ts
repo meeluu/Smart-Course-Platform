@@ -131,12 +131,15 @@ function normalizeEvidence(raw: unknown, projectId: string, nowIso: string): Evi
   const id = typeof raw.id === 'string' && raw.id !== '' ? raw.id : null
   const didWhat = typeof raw.didWhat === 'string' ? raw.didWhat.trim() : ''
   if (id === null || didWhat === '') return null
+  const taskId = asNullableString(raw.taskId)
+  const milestoneName = taskId === null ? asNullableString(raw.milestoneName)?.trim() : undefined
 
   return {
     id,
     projectId,
     submissionId: asString(raw.submissionId, id),
-    taskId: asNullableString(raw.taskId),
+    taskId,
+    ...(milestoneName ? { milestoneName, ...(raw.completesMilestone === true ? { completesMilestone: true } : {}) } : {}),
     didWhat,
     foundWhat: asNullableString(raw.foundWhat),
     stillUnsure: asNullableString(raw.stillUnsure),

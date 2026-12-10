@@ -8,7 +8,7 @@ import type { TaskSnapshot } from '@/domain/recommendation'
  *
  *   - taskId 在任务创建时生成并持久化，不按数组下标派生；
  *   - status 由认领 / 确认完成两个动作改变；
- *   - 里程碑进度由该里程碑下**已完成**任务数量推导，认领不影响进度；
+ *   - 里程碑进度由工作记录中的人工确认或该里程碑下已完成的任务决定；
  *   - projectRevision 直接读 `Project.projectRevision`（契约 2.6 的递增整数）。
  *
  * 本文件另外负责把 `tasks` 投影成旧页面仍在读的 `steps`（SuggestedStep）。
@@ -221,6 +221,7 @@ export function isValidIso(value: string | null | undefined): boolean {
  * 按任务完成情况就地更新里程碑状态与进度。
  *
  * 规则：
+ *   - 工作记录确认阶段完成 → 阶段 done，进度 100，关联任务状态独立保留；
  *   - 里程碑下没有任务 → 保持原样（模板里未开始的里程碑不受影响）；
  *   - 全部任务 done → 里程碑 done，进度 100；
  *   - 否则第一个未完成的里程碑是 cur，其余是 todo；
@@ -229,9 +230,18 @@ export function isValidIso(value: string | null | undefined): boolean {
 export function syncMilestones(project: Project): void {
   const tasks = tasksOf(project)
   const milestones: Milestone[] = Array.isArray(project.ms) ? project.ms : []
+  const completedByRecord = new Set((project.evidenceRecords ?? [])
+    .filter((record) => record.completesMilestone === true)
+    .map((record) => record.milestoneName))
   let currentAssigned = false
 
   for (const milestone of milestones) {
+    if (completedByRecord.has(milestone.t)) {
+      milestone.s = 'done'
+      milestone.p = 100
+      continue
+    }
+
     const related = tasks.filter((task) => task.milestone === milestone.t)
     if (related.length === 0) continue
 

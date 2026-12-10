@@ -17,7 +17,7 @@ import {
 } from '@/components/materialTypes'
 import { CHINESE_NUM, useWorkbenchStore } from '@/stores/workbench'
 import { deriveDoubtSnapshots, deriveEvidenceSnapshots, toDisplayTime } from '@/domain/activity'
-import { deriveTaskSnapshots, findClaimedTaskFor, taskStatusText } from '@/domain/progress'
+import { deriveTaskSnapshots, findClaimedTaskFor, milestoneStatusText, taskStatusText } from '@/domain/progress'
 import {
   MAX_ADVISOR_CHAT_QUESTION_LENGTH,
   type ActionResult,
@@ -57,7 +57,7 @@ const flowNodes = computed(() =>
   (project.value?.ms ?? []).map((m, i) => ({
     ...m,
     label: CHINESE_NUM[i],
-    sub: m.s === 'done' ? '已完成' : m.s === 'cur' ? (m.p > 0 ? `${m.sub} · ${m.p}%` : m.sub) : '未开始',
+    sub: m.s === 'cur' && m.p > 0 ? `进行中 · ${m.p}%` : milestoneStatusText(m.s),
   })),
 )
 
@@ -1223,7 +1223,7 @@ watch(
               <div :class="badge(m, i).cls">{{ badge(m, i).text }}</div>
               <div class="row-main">
                 <div class="row-title">{{ m.t }}</div>
-                <div class="row-meta">{{ m.sub }}</div>
+                <div class="row-meta">{{ milestoneStatusText(m.s) }}</div>
                 <div v-if="m.doneCriteria" class="row-text">完成标准：{{ m.doneCriteria }}</div>
                 <div v-if="m.s === 'cur'" class="chain-bar"><i :style="{ width: `${m.p}%` }"></i></div>
               </div>
@@ -1276,6 +1276,7 @@ watch(
             <EvidenceForm
               ref="evidenceForm"
               :tasks="project.tasks"
+              :milestones="project.ms"
               :project-key="project.projectId"
               :submitting="submitting"
               @submit="onSubmitEvidence"
