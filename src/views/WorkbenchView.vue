@@ -1219,6 +1219,7 @@ watch(
         </div>
         <div class="card-b">
           <template v-if="project.ms.length">
+            <p class="hint">阶段下的任务全部完成后，阶段会自动完成。也可以在「记录」手动确认阶段完成。</p>
             <div v-for="(m, i) in project.ms" :key="i + ':' + m.t" class="row">
               <div :class="badge(m, i).cls">{{ badge(m, i).text }}</div>
               <div class="row-main">

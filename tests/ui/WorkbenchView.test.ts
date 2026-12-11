@@ -357,6 +357,10 @@ describe('EvidenceForm', () => {
       complete: true,
       didWhat: '规则参数表已核对',
     })
+    await wrapper.setProps({ milestones: [{ t: '规则确认', s: 'done', p: 100, sub: '已完成' }] })
+    const target = wrapper.get<HTMLSelectElement>('#evidence-target')
+    expect(target.text()).not.toContain('规则确认')
+    expect(target.element.value).toBe('')
   })
 })
 
@@ -744,6 +748,29 @@ describe('WorkbenchView', () => {
 
     expect(wrapper.get('.evidence-save-status').text()).toContain('工作记录已保存')
     expect(wrapper.get('.evidence-save-status').text()).toContain('建议暂时使用本地规则回答')
+  })
+
+  it('previews automatic stage completion and removes the completed stage from the records dropdown', async () => {
+    const store = freshStore()
+    createProject(store)
+    const name = '规则与口径基线确认'
+    expect(store.addMilestone({ name, doneCriteria: '核对规则表' }).ok).toBe(true)
+    expect(store.addMilestone({ name: '事件目录设计', doneCriteria: '提交字段表' }).ok).toBe(true)
+    const task = seedTask(store, 'doing', '核对规则表')
+    task.milestone = name
+    const wrapper = mount(WorkbenchView, { props: { section: 'records' } })
+
+    await wrapper.get('#evidence-target').setValue(`task:${task.id}`)
+    const preview = wrapper.text()
+    await wrapper.get('#evidence-did').setValue('规则表已核对')
+    const complete = wrapper.get('button[value="complete"]')
+    await wrapper.get('form.evidence-form').trigger('submit', { submitter: complete.element })
+    await flushPromises()
+
+    expect(store.current?.ms[0]).toMatchObject({ t: name, s: 'done' })
+    expect(wrapper.get('#evidence-target').text()).not.toContain(name)
+    expect(wrapper.get('#evidence-target').text()).toContain('事件目录设计')
+    expect(preview).toContain(`完成这项任务后，「${name}」也会自动完成。`)
   })
 
   it('keeps the evidence form after a failed store submission', async () => {

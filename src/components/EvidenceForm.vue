@@ -21,15 +21,20 @@ const attachmentName = ref<string | null>(null)
 const attachmentInput = ref<HTMLInputElement | null>(null)
 const submissionId = ref(newSubmissionId())
 
+const milestoneOptions = computed(() => props.milestones.filter((milestone) => milestone.s !== 'done'))
 const taskOptions = computed(() => props.tasks.filter((task) => task.status !== 'done'))
 const selectedTask = computed(() => taskOptions.value.find((task) => `task:${task.id}` === target.value))
-const selectedMilestone = computed(() => props.milestones.find((milestone) => `stage:${milestone.t}` === target.value))
-const canComplete = computed(() => selectedMilestone.value
-  ? selectedMilestone.value.s !== 'done'
-  : selectedTask.value?.status === 'doing')
+const selectedMilestone = computed(() => milestoneOptions.value.find((milestone) => `stage:${milestone.t}` === target.value))
+const canComplete = computed(() => selectedMilestone.value !== undefined || selectedTask.value?.status === 'doing')
 const unfinishedMilestoneTasks = computed(() => taskOptions.value.filter((task) =>
   task.milestone === selectedMilestone.value?.t,
 ).length)
+const stageCompletingWithTask = computed(() => {
+  const task = selectedTask.value
+  if (task?.status !== 'doing' || task.milestone === null) return undefined
+  const hasOtherUnfinishedTask = taskOptions.value.some((other) => other.id !== task.id && other.milestone === task.milestone)
+  return hasOtherUnfinishedTask ? undefined : milestoneOptions.value.find((milestone) => milestone.t === task.milestone)
+})
 
 function newSubmissionId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -72,6 +77,9 @@ watch(
   () => props.projectKey,
   () => reset(),
 )
+watch([selectedTask, selectedMilestone], ([task, milestone]) => {
+  if (task === undefined && milestone === undefined) target.value = ''
+})
 
 defineExpose({ reset })
 </script>
@@ -81,8 +89,8 @@ defineExpose({ reset })
     <label for="evidence-target">对应阶段或任务</label>
     <select id="evidence-target" v-model="target" class="proj-select">
       <option value="">其他进展（不关联阶段或任务）</option>
-      <optgroup v-if="milestones.length" label="阶段">
-        <option v-for="milestone in milestones" :key="milestone.t" :value="`stage:${milestone.t}`">
+      <optgroup v-if="milestoneOptions.length" label="阶段">
+        <option v-for="milestone in milestoneOptions" :key="milestone.t" :value="`stage:${milestone.t}`">
           {{ milestone.t }} · {{ milestoneStatusText(milestone.s) }}
         </option>
       </optgroup>
@@ -122,6 +130,9 @@ defineExpose({ reset })
     </div>
     <input ref="attachmentInput" type="file" style="display:none" @change="chooseFile" />
 
+    <p v-if="stageCompletingWithTask" id="evidence-stage-completion" class="evidence-hint">
+      完成这项任务后，「{{ stageCompletingWithTask.t }}」也会自动完成。
+    </p>
     <div class="form-actions evidence-actions">
       <button class="btn" :class="{ primary: !canComplete }" type="submit" :disabled="props.submitting">
         {{ props.submitting ? '保存中…' : '只保存进展' }}
@@ -132,6 +143,7 @@ defineExpose({ reset })
         type="submit"
         value="complete"
         :disabled="props.submitting || !canComplete"
+        :aria-describedby="stageCompletingWithTask ? 'evidence-stage-completion' : undefined"
       >
         {{ selectedMilestone ? '完成阶段并保存记录' : '完成任务并保存记录' }}
       </button>
