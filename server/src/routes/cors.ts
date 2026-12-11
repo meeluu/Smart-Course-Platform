@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { ADVISOR_RECOMMENDATIONS_PATH } from './advisor.js'
 import { ADVISOR_CHAT_PATH } from './advisorChat.js'
 import { MATERIALS_PATH, MATERIALS_UNDERSTANDING_PATH } from './materials.js'
-import { PAPERS_SEARCH_PATH } from './papers.js'
+import { PAPERS_SEARCH_PATH, PUBLIC_PAPERS_SEARCH_PATH } from './papers.js'
 import { sendJson } from './health.js'
 
 /** Browser origins allowed to call the advisor API. */
@@ -36,6 +36,7 @@ const CORS_PATHS: readonly string[] = [
   MATERIALS_PATH,
   MATERIALS_UNDERSTANDING_PATH,
   PAPERS_SEARCH_PATH,
+  PUBLIC_PAPERS_SEARCH_PATH,
 ]
 
 /** Handle CORS for the API endpoints before their normal route handlers. */

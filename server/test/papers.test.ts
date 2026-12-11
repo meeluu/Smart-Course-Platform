@@ -103,6 +103,76 @@ after(async () => {
   await client.close()
 })
 
+async function publicSearch(extra: Record<string, string> = {}): Promise<Response> {
+  const params = new URLSearchParams({ contractVersion: '3.0', requestId: uuid(), query: QUERY, ...extra })
+  return client.request(`/api/papers/search/public?${params.toString()}`)
+}
+
+test('公开论文检索不需要 Cookie，且不接受项目标识', async () => {
+  fetchCalls = []
+  responder = async () => openAlexResponse([openAlexWork()])
+  const response = await publicSearch()
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('access-control-allow-origin'), ALLOWED_ORIGIN)
+  const body = await response.json() as Json
+  assert.equal(body.projectId, null)
+  assert.equal(body.source, 'openalex')
+  assert.equal(fetchCalls.length, 1)
+  assert.equal((await publicSearch({ projectId: project.projectId })).status, 400)
+  assert.equal((await search({}, '')).status, 401)
+  assert.equal(fetchCalls.length, 1)
+})
+
+test('公开不限学科检索在 OpenAlex 限流时标注 Crossref，学科筛选仍只查 OpenAlex', async () => {
+  fetchCalls = []
+  responder = async (url) => {
+    if (new URL(url).hostname === 'api.openalex.org') return new Response(null, { status: 429 })
+    return Response.json({ message: { items: [{
+      DOI: '10.1000/wave', title: ['Extreme wind wave events'],
+      author: [{ given: 'Ada', family: 'Lin' }], published: { 'date-parts': [[2025]] }, 'is-referenced-by-count': 3,
+    }] } })
+  }
+  const response = await publicSearch()
+  assert.equal(response.status, 200)
+  const body = await response.json() as Json
+  assert.equal(body.source, 'crossref')
+  assert.match(String(body.notice), /Crossref/)
+  assert.deepEqual(body.papers, [{
+    title: 'Extreme wind wave events', authors: ['Ada Lin'], year: 2025,
+    venue: null, doi: '10.1000/wave', openAccessUrl: null, citedByCount: 3,
+  }])
+  const restricted = await publicSearch({ field: 'engineering' })
+  assert.equal((await restricted.json() as Json).source, 'fallback')
+  assert.equal(fetchCalls.length, 3)
+})
+
+test('公开检索超限请求不消耗上游额度，服务端密钥只随 OpenAlex 请求发送', async () => {
+  let upstreamCalls = 0
+  const publicClient = await createTestClient({
+    papersConfig: { apiKey: 'test-openalex-key', mailto: null, timeoutMs: 500 },
+    papersFetchImpl: async (url, init) => {
+      assert.equal(new URL(url).hostname, 'api.openalex.org')
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer test-openalex-key')
+      upstreamCalls += 1
+      return openAlexResponse([])
+    },
+  })
+  try {
+    const requests = await Promise.all(Array.from({ length: 21 }, () => {
+      const params = new URLSearchParams({ contractVersion: '3.0', requestId: uuid(), query: QUERY })
+      return publicClient.request(`/api/papers/search/public?${params.toString()}`)
+    }))
+    assert.equal(upstreamCalls, 20)
+    const limited = requests.filter((response) => response.status === 429)
+    assert.equal(limited.length, 1)
+    const body = await limited[0]?.json() as Json
+    assert.equal(body.code, 'RATE_LIMITED')
+    assert.ok(Number(limited[0]?.headers.get('retry-after')) > 0)
+  } finally {
+    await publicClient.close()
+  }
+})
+
 test('正常检索返回规范化论文结果', async () => {
   fetchCalls = []
   responder = async () => openAlexResponse([openAlexWork()])

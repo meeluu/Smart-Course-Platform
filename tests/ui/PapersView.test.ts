@@ -1,5 +1,5 @@
-import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import PapersView from '@/views/PapersView.vue'
 
@@ -81,6 +81,7 @@ function setPapers(patch: Record<string, unknown>): void {
 }
 
 describe('论文推荐页', () => {
+  afterEach(() => vi.unstubAllGlobals())
   beforeEach(() => {
     vi.clearAllMocks()
     mocked.platform.isCloudSource = true
@@ -201,7 +202,7 @@ describe('论文推荐页', () => {
     const wrapper = mount(PapersView)
 
     expect(wrapper.text()).toContain('论文检索服务暂时不可用：上游超时，请稍后重试')
-    expect(wrapper.text()).toContain('不是「没有相关论文」')
+    expect(wrapper.text()).toContain('这次检索服务暂不可用')
     expect(wrapper.text()).not.toContain('这次没有检索到论文')
     expect(wrapper.find('.paper-list').exists()).toBe(false)
   })
@@ -240,7 +241,7 @@ describe('论文推荐页', () => {
 
     expect(wrapper.text()).toContain('这次没有检索到论文')
     expect(wrapper.text()).toContain('检索已完成')
-    expect(wrapper.text()).not.toContain('不是「没有相关论文」')
+    expect(wrapper.text()).not.toContain('这次检索服务暂不可用')
   })
 
   it('重试使用保存的检索词并发起新请求', async () => {
@@ -272,11 +273,11 @@ describe('论文推荐页', () => {
       error: { code: 'PAPERS_UPSTREAM_ERROR', message: '论文检索服务暂时不可用，请稍后重试' },
     })
     const wrapper = mount(PapersView)
-    expect(wrapper.get<HTMLTextAreaElement>('#cloud-paper-prompt').element.value).toContain('bike sharing demand forecasting')
+    expect(wrapper.get<HTMLTextAreaElement>('#paper-prompt').element.value).toContain('bike sharing demand forecasting')
     expect(mocked.cloud.searchPapers).not.toHaveBeenCalled()
   })
 
-  it('本地项目不发真实检索，说明原因并保留提示词路径', () => {
+  it('本地项目无须会话即可检索，明确标注 Crossref 备用结果来源', async () => {
     mocked.platform.isCloudSource = false
     mocked.platform.cloudProject = null
     mocked.workbench.current = {
@@ -294,15 +295,30 @@ describe('论文推荐页', () => {
       ],
     }
 
+    const fetchImpl = vi.fn(async (url: string, _init?: RequestInit) => new Response(JSON.stringify({
+      contractVersion: '3.0', requestId: new URL(url).searchParams.get('requestId'), projectId: null,
+      source: 'crossref', notice: '本次检索来自 Crossref。', papers: [paper()],
+    })))
+    vi.stubGlobal('fetch', fetchImpl)
     const wrapper = mount(PapersView)
 
     expect(wrapper.text()).toContain('论文项目')
     expect(wrapper.text()).toContain('当前项目')
-    expect(wrapper.text()).toContain('真实论文检索需要登录后使用')
-    expect(wrapper.text()).toContain('资料整理')
     expect(wrapper.text()).toContain('海洋锋面自动识别方法综述')
-    expect(wrapper.text()).toContain('不是 AI 现场生成的')
-    expect(wrapper.find('#paper-query').exists()).toBe(false)
+    await wrapper.get('#paper-query').setValue('wave height forecasting')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('.paper-list-head').text()).toContain('Crossref')
+    expect(wrapper.get('.paper-title').text()).toContain('Wave height forecasting')
+    const call = fetchImpl.mock.calls[0]
+    if (call === undefined) throw new Error('公开检索未发起请求')
+    const [url, init] = call
+    const target = new URL(url)
+    expect(target.pathname).toBe('/api/papers/search/public')
+    expect(target.searchParams.get('query')).toBe('wave height forecasting')
+    expect(target.searchParams.has('projectId')).toBe(false)
+    expect(init?.credentials).toBe('omit')
     expect(mocked.cloud.searchPapers).not.toHaveBeenCalled()
   })
 
@@ -321,10 +337,10 @@ describe('论文推荐页', () => {
     mocked.workbench.current = { projectId: 'local-test', name: '波浪预测' }
     setPapers({ query: '另一个项目的检索词' })
     const wrapper = mount(PapersView)
-    const prompt = wrapper.get<HTMLTextAreaElement>('#local-paper-prompt')
+    const prompt = wrapper.get<HTMLTextAreaElement>('#paper-prompt')
 
     expect(prompt.element.value).not.toContain('另一个项目的检索词')
-    await wrapper.get('#local-paper-query').setValue('时间序列交叉验证')
+    await wrapper.get('#paper-query').setValue('时间序列交叉验证')
     expect(prompt.element.value).toContain('时间序列交叉验证')
     expect(mocked.cloud.searchPapers).not.toHaveBeenCalled()
   })

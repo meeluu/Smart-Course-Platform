@@ -78,7 +78,7 @@ import {
   type V3Result,
 } from '@/services/v3Http'
 import { searchPapers as searchPapersApi } from '@/services/papersApi'
-import type { PaperSearchItem, PapersSearchOptions, PapersSource } from '@/services/papersApi'
+import { emptyPapersState, type PapersSearchOptions, type PapersSearchState } from '@/services/papersApi'
 import {
   getOrCreateChatSession,
   listChatMessages,
@@ -361,24 +361,7 @@ export interface SendChatActionInput {
  * `fallback` 只可能是「上游不可用但请求成功」，界面要展示 notice，
  * 不能与「检索成功但确实没有结果」共用同一个状态。
  */
-export type CloudPapersStatus = 'idle' | 'loading' | 'ready' | 'fallback' | 'error'
-
-export interface CloudPapersState {
-  status: CloudPapersStatus
-  /** 已展示的论文；失败时保留上一次结果，不清空 */
-  papers: PaperSearchItem[]
-  source: PapersSource | null
-  /** source === 'fallback' 时的中文说明，界面必须展示 */
-  notice: string | null
-  error: { code: string; message: string } | null
-  /** 本次/最近一次请求的 requestId，重试时原样带回 */
-  requestId: string | null
-  /** 最近一次发起检索的方向（已 trim） */
-  query: string | null
-  options: PapersSearchOptions
-  resultContext: { query: string; options: PapersSearchOptions } | null
-  loadedAt: string | null
-}
+export type CloudPapersState = PapersSearchState
 
 export interface SearchPapersActionInput {
   projectId?: string
@@ -413,21 +396,6 @@ function emptyAdvisorState(): CloudAdvisorState {
     error: null,
     contextAttached: false,
     generatedAt: null,
-  }
-}
-
-function emptyPapersState(): CloudPapersState {
-  return {
-    status: 'idle',
-    papers: [],
-    source: null,
-    notice: null,
-    error: null,
-    requestId: null,
-    query: null,
-    options: {},
-    resultContext: null,
-    loadedAt: null,
   }
 }
 

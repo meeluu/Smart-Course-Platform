@@ -4165,10 +4165,17 @@ git status / git diff --name-only 检查是否误改 server/src、src、部署�
 
 | 变量 | 必填 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `OPENALEX_MAILTO` | 否 | 无 | 上游请求联系邮箱。留空时使用匿名查询 |
+| `OPENALEX_MAILTO` | 否 | 无 | 上游请求联系邮箱 |
+| `OPENALEX_API_KEY` | 否 | 无 | 服务端通过 Authorization 向 OpenAlex 发送的密钥。未配置时匿名查询 |
 | `OPENALEX_TIMEOUT_MS` | 否 | 8000 | 上游超时，超过即降级 |
 
 **不按项目缓存结果**（已评审确认：5–20 人规模下避免陈旧）。
+
+### 29.6 `GET /api/papers/search/public`
+
+本地模式使用的公开检索入口。沿用第 29.2 节的检索参数和字段格式，省略 `projectId`，响应中的 `projectId` 为 `null`。浏览器请求省略账号 Cookie，服务端按客户端 IP 限流。
+
+不限学科的查询在 OpenAlex 不可用时尝试 Crossref。备用结果的 `source` 为 `crossref`，`notice` 说明来源。指定学科的查询仅由 OpenAlex 执行，以保留学科筛选语义。两者都无法返回结果时使用既有的 `fallback` 响应。
 
 ## 30. 聊天持久化契约（V5）
 

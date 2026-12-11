@@ -145,6 +145,7 @@ const MIN_OPENALEX_TIMEOUT_MS = 500
 const MAX_OPENALEX_TIMEOUT_MS = 30_000
 
 export interface PapersConfig {
+  apiKey?: string
   /** 可选联系邮箱；未配置时使用匿名查询 */
   mailto: string | null
   /** 上游超时。无论是否配置完整都有值 */
@@ -175,6 +176,7 @@ export function loadPapersConfig(env: NodeJS.ProcessEnv = process.env): PapersCo
   const mailto = env.OPENALEX_MAILTO?.trim() ?? ''
 
   return {
+    apiKey: env.OPENALEX_API_KEY?.trim() || undefined,
     mailto: mailto === '' ? null : mailto,
     timeoutMs: parseOpenAlexTimeout(env.OPENALEX_TIMEOUT_MS),
   }

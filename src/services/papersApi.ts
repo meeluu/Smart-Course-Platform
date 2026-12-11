@@ -32,6 +32,7 @@ import {
 
 /** 契约 29.2：检索路径 */
 export const PAPERS_SEARCH_PATH = '/api/papers/search'
+export const PUBLIC_PAPERS_SEARCH_PATH = '/api/papers/search/public'
 /** 契约 29.2：limit 默认 5、最大 10 */
 export const PAPERS_SEARCH_DEFAULT_LIMIT = 5
 export const PAPERS_SEARCH_MAX_LIMIT = 10
@@ -45,7 +46,7 @@ export const PAPERS_QUERY_MAX_LENGTH = 200
  */
 export const PAPERS_FALLBACK_NOTICE = '论文检索服务暂时不可用，请稍后重试'
 
-export type PapersSource = 'openalex' | 'fallback'
+export type PapersSource = 'openalex' | 'crossref' | 'fallback'
 export interface PapersSearchOptions {
   sort?: 'relevance' | 'citations'
   field?: 'all' | 'computer-science' | 'engineering'
@@ -68,7 +69,27 @@ export interface PapersSearchResponse {
   notice: string | null
   papers: PaperSearchItem[]
   requestId: string
-  projectId: string
+  projectId: string | null
+}
+
+export interface PapersSearchState {
+  status: 'idle' | 'loading' | 'ready' | 'fallback' | 'error'
+  papers: PaperSearchItem[]
+  source: PapersSource | null
+  notice: string | null
+  error: { code: string; message: string } | null
+  requestId: string | null
+  query: string | null
+  options: PapersSearchOptions
+  resultContext: { query: string; options: PapersSearchOptions } | null
+  loadedAt: string | null
+}
+
+export function emptyPapersState(): PapersSearchState {
+  return {
+    status: 'idle', papers: [], source: null, notice: null, error: null,
+    requestId: null, query: null, options: {}, resultContext: null, loadedAt: null,
+  }
 }
 
 export type PapersSearchResult =
@@ -76,7 +97,8 @@ export type PapersSearchResult =
   | { ok: false; error: V3ApiError }
 
 export interface PapersSearchInput {
-  projectId: string
+  /** 云端项目标识。留空时通过公开入口检索。 */
+  projectId?: string
   /** 学生输入的方向，1–200 字；不拼接项目名/阶段名 */
   query: string
   limit?: number
@@ -107,14 +129,14 @@ function queryLengthOf(value: string): number {
  * 单独导出便于测试断言「没有额外字段混进来」。
  */
 export function buildPapersSearchQuery(input: {
-  projectId: string
+  projectId: string | null
   query: string
   limit: number
   requestId: string
   options?: PapersSearchOptions
 }): Record<string, string | number> {
   return {
-    projectId: input.projectId,
+    ...(input.projectId === null ? {} : { projectId: input.projectId }),
     query: input.query,
     limit: input.limit,
     contractVersion: V3_CONTRACT_VERSION,
@@ -163,7 +185,7 @@ function parsePaper(value: unknown): PaperSearchItem | null {
 /** 契约 29.3：解析顶层响应（没有 data 包装） */
 export function parsePapersResponse(
   body: unknown,
-  expected: { requestId: string; projectId: string },
+  expected: { requestId: string; projectId: string | null },
 ): PapersSearchResult {
   const record = asRecord(body)
   if (record === null) return { ok: false, error: makeV3Error('INVALID_RESPONSE') }
@@ -178,8 +200,8 @@ export function parsePapersResponse(
     return { ok: false, error: makeV3Error('INVALID_RESPONSE') }
   }
 
-  const responseProjectId = asString(record['projectId'])
-  if (responseProjectId === null) {
+  const responseProjectId = record['projectId']
+  if (typeof responseProjectId !== 'string' && responseProjectId !== null) {
     return { ok: false, error: makeV3Error('INVALID_RESPONSE') }
   }
   // 项目已切换：这份结果属于别的项目，交给 store 丢弃
@@ -188,7 +210,7 @@ export function parsePapersResponse(
   }
 
   const source = record['source']
-  if (source !== 'openalex' && source !== 'fallback') {
+  if (source !== 'openalex' && source !== 'fallback' && !(source === 'crossref' && expected.projectId === null)) {
     return { ok: false, error: makeV3Error('INVALID_RESPONSE') }
   }
 
@@ -208,7 +230,8 @@ export function parsePapersResponse(
 
   const trimmedNotice = typeof rawNotice === 'string' ? rawNotice.trim() : ''
   // 降级必须带中文说明：服务端漏带时补兜底文案，绝不返回「静默空列表」
-  const notice = source === 'fallback' ? (trimmedNotice === '' ? PAPERS_FALLBACK_NOTICE : trimmedNotice) : null
+  const notice = source === 'openalex' ? null : trimmedNotice ||
+    (source === 'crossref' ? '本次检索来自 Crossref。' : PAPERS_FALLBACK_NOTICE)
 
   return {
     ok: true,
@@ -224,7 +247,7 @@ export function parsePapersResponse(
 
 /** 契约 29.2 / 29.4：检索论文。参数越界在本地就拦下，不发请求 */
 export async function searchPapers(input: PapersSearchInput): Promise<PapersSearchResult> {
-  const projectId = input.projectId.trim()
+  const projectId = input.projectId?.trim() ?? null
   if (projectId === '') {
     return { ok: false, error: validationError('INVALID_INPUT', '缺少项目信息，无法检索论文') }
   }
@@ -249,12 +272,13 @@ export async function searchPapers(input: PapersSearchInput): Promise<PapersSear
     return { ok: false, error: validationError('INVALID_INPUT', 'requestId 必须是 UUID v4') }
   }
 
-  const raw = await requestV3Raw(PAPERS_SEARCH_PATH, {
+  const raw = await requestV3Raw(projectId === null ? PUBLIC_PAPERS_SEARCH_PATH : PAPERS_SEARCH_PATH, {
     method: 'GET',
     query: buildPapersSearchQuery({ projectId, query, limit, requestId, options: input.options }),
     signal: input.signal,
     timeoutMs: input.timeoutMs,
     fetchImpl: input.fetchImpl,
+    credentials: projectId === null ? 'omit' : 'include',
   })
 
   if (!raw.ok) return { ok: false, error: raw.error }

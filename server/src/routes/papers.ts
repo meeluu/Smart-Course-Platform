@@ -8,6 +8,7 @@ import { loadProject } from '../v3/domain.js'
 import { invalidInput, V3Error, V3_CONTRACT_VERSION } from '../v3/errors.js'
 import { requireRequestId } from '../v3/http.js'
 import { lookupIdempotent, requestFingerprint, saveIdempotent } from '../v3/idempotency.js'
+import { AuthRateLimiter } from '../v3/rateLimiter.js'
 import type { V3Runtime } from '../v3/runtime.js'
 import { sendJson } from './health.js'
 
@@ -20,6 +21,7 @@ import { sendJson } from './health.js'
  */
 
 export const PAPERS_SEARCH_PATH = '/api/papers/search'
+export const PUBLIC_PAPERS_SEARCH_PATH = '/api/papers/search/public'
 
 const OPENALEX_WORKS_URL = 'https://api.openalex.org/works'
 const OPENALEX_SELECT =
@@ -34,6 +36,7 @@ const STATUS_BY_CODE = {
   UNAUTHORIZED: 401,
   PROJECT_NOT_FOUND: 404,
   IDEMPOTENCY_CONFLICT: 409,
+  RATE_LIMITED: 429,
   INTERNAL: 500,
 } as const
 
@@ -42,6 +45,7 @@ const MESSAGE_BY_CODE = {
   UNAUTHORIZED: '登录状态已失效，请重新登录',
   PROJECT_NOT_FOUND: '项目不存在或无权访问',
   IDEMPOTENCY_CONFLICT: '重复请求的内容不一致，请刷新后重试',
+  RATE_LIMITED: '检索过于频繁，请稍后重试',
   INTERNAL: '服务内部错误，请稍后重试',
 } as const
 
@@ -50,6 +54,7 @@ const RETRYABLE_BY_CODE = {
   UNAUTHORIZED: false,
   PROJECT_NOT_FOUND: false,
   IDEMPOTENCY_CONFLICT: false,
+  RATE_LIMITED: true,
   INTERNAL: true,
 } as const
 
@@ -68,8 +73,8 @@ export interface Paper {
 export interface PapersSuccessResponse {
   contractVersion: typeof V3_CONTRACT_VERSION
   requestId: string
-  projectId: string
-  source: 'openalex' | 'fallback'
+  projectId: string | null
+  source: 'openalex' | 'crossref' | 'fallback'
   notice: string | null
   papers: Paper[]
 }
@@ -80,7 +85,7 @@ export interface PapersFailureResponse {
   code: PapersFailureCode
   message: string
   retryable: boolean
-  retryAfterSeconds: null
+  retryAfterSeconds: number | null
 }
 
 export interface PapersRouteOptions {
@@ -93,7 +98,7 @@ export interface PapersRouteOptions {
 }
 
 interface SearchParams {
-  projectId: string
+  projectId: string | null
   query: string
   limit: number
   requestId: string
@@ -118,7 +123,7 @@ function parseLimit(raw: string | null): number {
   return value
 }
 
-function parseSearchParams(url: URL): SearchParams {
+function parseSearchParams(url: URL, publicSearch: boolean): SearchParams {
   const contractVersion = url.searchParams.get('contractVersion')
   if (contractVersion !== V3_CONTRACT_VERSION) {
     throw invalidInput(`contractVersion 必须是 "${V3_CONTRACT_VERSION}"`)
@@ -127,7 +132,8 @@ function parseSearchParams(url: URL): SearchParams {
   const requestId = requireRequestId({ requestId: url.searchParams.get('requestId') })
 
   const projectId = url.searchParams.get('projectId')
-  if (projectId === null || projectId.trim() === '') {
+  if (publicSearch && projectId !== null) throw invalidInput('公开检索无需 projectId')
+  if (!publicSearch && !projectId?.trim()) {
     throw invalidInput('projectId 不能为空')
   }
 
@@ -187,7 +193,10 @@ async function fetchOpenAlexWorks(
     try {
       const response = await fetchImpl(url.toString(), {
         method: 'GET',
-        headers: { accept: 'application/json' },
+        headers: {
+          accept: 'application/json',
+          ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
+        },
         signal: controller.signal,
       })
 
@@ -308,11 +317,57 @@ function noticeForReason(reason: 'timeout' | 'upstream' | 'rate-limited' | 'inva
   return '检索服务返回了无法识别的内容，暂时没有找到论文，请稍后重试。'
 }
 
+async function searchCrossref(params: SearchParams, fetchImpl: FetchLike): Promise<Paper[] | null> {
+  const url = new URL('https://api.crossref.org/works')
+  url.searchParams.set('query.bibliographic', params.query)
+  url.searchParams.set('filter', 'type:journal-article,type:proceedings-article')
+  url.searchParams.set('rows', String(params.limit))
+  url.searchParams.set('select', 'DOI,title,author,published,container-title,is-referenced-by-count')
+  if (params.sort === 'citations') {
+    url.searchParams.set('sort', 'is-referenced-by-count')
+    url.searchParams.set('order', 'desc')
+  }
+
+  try {
+    const response = await fetchImpl(url.toString(), {
+      headers: { accept: 'application/json', 'user-agent': 'SmartCoursePlatform/0.1 (+https://course.xinxian-music.xyz)' },
+      signal: AbortSignal.timeout(5_000),
+    })
+    if (!response.ok) return null
+    const payload = await readJsonSafely(response)
+    const message = isPlainObject(payload) ? payload.message : null
+    if (!isPlainObject(message) || !Array.isArray(message.items)) return null
+
+    const papers: Paper[] = []
+    for (const item of message.items) {
+      if (!isPlainObject(item)) continue
+      const title = Array.isArray(item.title) ? asString(item.title[0]) : null
+      const doi = asString(item.DOI)
+      if (title === null || doi === null) continue
+      const dates = isPlainObject(item.published) ? item.published['date-parts'] : null
+      const year = Array.isArray(dates) && Array.isArray(dates[0]) ? dates[0][0] : null
+      const authors = Array.isArray(item.author) ? item.author.flatMap((author: unknown) => {
+        if (!isPlainObject(author)) return []
+        const name = asString(author.name) ?? [asString(author.given), asString(author.family)].filter(Boolean).join(' ')
+        return name ? [name] : []
+      }) : []
+      papers.push({ title, doi, authors, year: Number.isInteger(year) ? year : null,
+        venue: Array.isArray(item['container-title']) ? asString(item['container-title'][0]) : null,
+        openAccessUrl: null, citedByCount: asCount(item['is-referenced-by-count']) })
+      if (papers.length === params.limit) break
+    }
+    return papers
+  } catch {
+    return null
+  }
+}
+
 function sendPapersFailure(
   res: ServerResponse,
   code: PapersFailureCode,
   requestId: string | null,
   detail?: string,
+  retryAfterSeconds: number | null = null,
 ): void {
   const body: PapersFailureResponse = {
     contractVersion: V3_CONTRACT_VERSION,
@@ -320,9 +375,9 @@ function sendPapersFailure(
     code,
     message: detail === undefined ? MESSAGE_BY_CODE[code] : `${MESSAGE_BY_CODE[code]}：${detail}`,
     retryable: RETRYABLE_BY_CODE[code],
-    retryAfterSeconds: null,
+    retryAfterSeconds,
   }
-  sendJson(res, STATUS_BY_CODE[code], body)
+  sendJson(res, STATUS_BY_CODE[code], body, retryAfterSeconds === null ? {} : { 'retry-after': String(retryAfterSeconds) })
 }
 
 /** 创建论文检索处理器。返回 true 表示请求已被处理 */
@@ -332,18 +387,48 @@ export function createPapersHandler(
   const logger = options.logger ?? createConsoleLogger('papers')
   const config = options.papersConfig ?? defaultPapersConfig
   const fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init))
+  const publicLimiter = new AuthRateLimiter({ maxIpAttempts: 20, maxAccountAttempts: 20, windowMs: 60_000 })
+
+  async function runSearch(params: SearchParams): Promise<PapersSuccessResponse> {
+    const startedAt = Date.now()
+    const upstream = await fetchOpenAlexWorks(params, config, fetchImpl)
+    const backup = !upstream.ok && params.projectId === null && params.field === 'all'
+      ? await searchCrossref(params, fetchImpl) : null
+    const response: PapersSuccessResponse = {
+      contractVersion: V3_CONTRACT_VERSION,
+      requestId: params.requestId,
+      projectId: params.projectId,
+      source: upstream.ok ? 'openalex' : backup === null ? 'fallback' : 'crossref',
+      notice: upstream.ok ? null : backup === null ? noticeForReason(upstream.reason) : 'OpenAlex 暂不可用，本次检索来自 Crossref。',
+      papers: upstream.ok ? normalizeOpenAlexWorks(upstream.works, params.limit) : backup ?? [],
+    }
+    logger.info?.('论文检索完成', {
+      requestId: params.requestId,
+      resultCount: response.papers.length,
+      durationMs: Date.now() - startedAt,
+      source: response.source,
+      ...(!upstream.ok ? { upstreamReason: upstream.reason } : {}),
+    })
+    return response
+  }
 
   return async function handlePapers(req, res): Promise<boolean> {
     const url = new URL(req.url ?? '/', 'http://localhost')
-    if (url.pathname !== PAPERS_SEARCH_PATH) return false
+    const publicSearch = url.pathname === PUBLIC_PAPERS_SEARCH_PATH
+    if (url.pathname !== PAPERS_SEARCH_PATH && !publicSearch) return false
     if (req.method !== 'GET') {
-      sendJson(res, 405, { status: 'error', message: `仅支持 GET ${PAPERS_SEARCH_PATH}` }, { allow: 'GET' })
+      sendJson(res, 405, { status: 'error', message: `仅支持 GET ${url.pathname}` }, { allow: 'GET' })
       return true
     }
 
     let params: SearchParams | undefined
     try {
-      params = parseSearchParams(url)
+      params = parseSearchParams(url, publicSearch)
+      if (params.projectId === null) {
+        publicLimiter.reserve(options.runtime.clientIp(req), 'papers', options.runtime.now().getTime())
+        sendJson(res, 200, await runSearch(params))
+        return true
+      }
       const db = options.runtime.getDb()
       const auth = requireAuth(db, req, options.runtime.now())
       // 只做归属校验：项目名与阶段名不进入上游检索词
@@ -375,40 +460,8 @@ export function createPapersHandler(
         return true
       }
 
-      const startedAt = Date.now()
-      const upstream = await fetchOpenAlexWorks(params, config, fetchImpl)
-      const durationMs = Date.now() - startedAt
-
-      const responseBody: PapersSuccessResponse =
-        upstream.ok === true
-          ? {
-              contractVersion: V3_CONTRACT_VERSION,
-              requestId: params.requestId,
-              projectId: params.projectId,
-              source: 'openalex',
-              notice: null,
-              papers: normalizeOpenAlexWorks(upstream.works, params.limit),
-            }
-          : {
-              contractVersion: V3_CONTRACT_VERSION,
-              requestId: params.requestId,
-              projectId: params.projectId,
-              source: 'fallback',
-              notice: noticeForReason(upstream.reason),
-              papers: [],
-            }
-
-      logger.info?.('论文检索完成', {
-        requestId: params.requestId,
-        projectId: params.projectId,
-        query: params.query,
-        resultCount: responseBody.papers.length,
-        durationMs,
-        source: responseBody.source,
-        ...(upstream.ok === true ? {} : { upstreamReason: upstream.reason }),
-      })
-
-      if (upstream.ok) {
+      const responseBody = await runSearch(params)
+      if (responseBody.source === 'openalex') {
         const completedAt = options.runtime.now().toISOString()
         const completed = lookupIdempotent(db, auth.user.user_id, params.requestId, fingerprint, completedAt)
         if (completed !== null) {
@@ -422,6 +475,10 @@ export function createPapersHandler(
     } catch (error) {
       if (error instanceof V3Error) {
         const code = error.code
+        if (code === 'RATE_LIMITED') {
+          sendPapersFailure(res, code, params?.requestId ?? null, undefined, error.retryAfterSeconds)
+          return true
+        }
         if (code === 'INVALID_INPUT') {
           sendPapersFailure(res, 'INVALID_INPUT', params?.requestId ?? null, error.detail ?? undefined)
           return true

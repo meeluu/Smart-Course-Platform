@@ -275,6 +275,7 @@ export interface V3RawOptions {
   signal?: AbortSignal
   timeoutMs?: number
   fetchImpl?: typeof fetch
+  credentials?: RequestCredentials
   query?: Record<string, string | number | boolean | null | undefined>
 }
 
@@ -342,7 +343,7 @@ export async function requestV3Raw(path: string, options: V3RawOptions = {}): Pr
     signal: options.signal,
     timeoutMs: options.timeoutMs,
     fetchImpl: options.fetchImpl,
-    credentials: 'include',
+    credentials: options.credentials ?? 'include',
   })
 
   if (result.ok) return { ok: true, status: result.status, body: result.data }

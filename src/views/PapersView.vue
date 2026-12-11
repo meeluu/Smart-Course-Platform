@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAppMode } from '@/composables/useAppMode'
 import { usePlatformStore } from '@/stores/platform'
 import { useCloudStore } from '@/stores/cloud'
 import { useWorkbenchStore } from '@/stores/workbench'
 import {
   PAPERS_QUERY_MAX_LENGTH,
   PAPERS_SEARCH_DEFAULT_LIMIT,
+  emptyPapersState,
+  searchPapers,
   type PaperSearchItem,
   type PapersSearchOptions,
 } from '@/services/papersApi'
@@ -22,13 +23,12 @@ import {
  *   2. `error` 时保留上一次结果，只在顶部加一条错误说明；
  *   3. `openAccessUrl` 为空时只给 DOI 链接，不拼一个不存在的开放获取地址；
  *   4. 每次主动检索（含重试）都会生成新请求；
- *   5. 本地项目没有服务端归属，不发起真实检索——只提供「复制提示词自己查」，并说明原因。
+ *   5. 本地项目通过公开检索入口，只发送用户填写的查询条件。
  */
 const platform = usePlatformStore()
 const cloud = useCloudStore()
 const workbench = useWorkbenchStore()
 const router = useRouter()
-const { cloudEnabled } = useAppMode()
 
 const isCloud = computed(() => platform.isCloudSource === true)
 const cloudProject = computed(() => platform.cloudProject)
@@ -52,16 +52,19 @@ const query = ref('')
 const sort = ref<NonNullable<PapersSearchOptions['sort']>>('relevance')
 const field = ref<NonNullable<PapersSearchOptions['field']>>('all')
 const inputError = ref('')
-const lastQuery = computed(() => cloud.papers.query ?? '')
+const localPapers = ref(emptyPapersState())
+let localRequest: AbortController | undefined
+const activeSearch = computed(() => isCloud.value ? cloud.papers : localPapers.value)
+const lastQuery = computed(() => activeSearch.value.query ?? '')
 
-const status = computed(() => cloud.papers.status)
-const papers = computed(() => cloud.papers.papers.map((item) => ({
+const status = computed(() => activeSearch.value.status)
+const papers = computed(() => activeSearch.value.papers.map((item) => ({
   ...item, openAccessUrl: webLink(item.openAccessUrl),
 })))
 const localDirections = computed(() => (localProject.value?.papers ?? []).map((item) => ({
   ...item, link: webLink(item.link),
 })))
-const notice = computed(() => cloud.papers.notice)
+const notice = computed(() => activeSearch.value.notice)
 const loading = computed(() => status.value === 'loading')
 
 /** 是否有可展示的结果列表（fallback 时不展示，交给 notice 说明） */
@@ -72,7 +75,7 @@ const showEmptyResult = computed(
   () => status.value === 'ready' && papers.value.length === 0,
 )
 
-const errorMessage = computed(() => cloud.papers.error?.message ?? '')
+const errorMessage = computed(() => activeSearch.value.error?.message ?? '')
 
 async function perform(text: string, options?: PapersSearchOptions): Promise<void> {
   const value = text.trim()
@@ -86,19 +89,48 @@ async function perform(text: string, options?: PapersSearchOptions): Promise<voi
   }
   inputError.value = ''
 
-  await cloud.searchPapers({ query: value, limit: PAPERS_SEARCH_DEFAULT_LIMIT, ...(options ? { options } : {}) })
+  const input = { query: value, limit: PAPERS_SEARCH_DEFAULT_LIMIT, ...(options ? { options } : {}) }
+  if (isCloud.value) {
+    await cloud.searchPapers(input)
+    return
+  }
+
+  localRequest?.abort()
+  const request = new AbortController()
+  localRequest = request
+  localPapers.value = { ...localPapers.value, status: 'loading', notice: null, error: null, query: value, options: options ?? {} }
+  const result = await searchPapers({ ...input, signal: request.signal })
+  if (request.signal.aborted) return
+  localRequest = undefined
+  if (!result.ok) {
+    localPapers.value = { ...localPapers.value, status: 'error', error: result.error }
+    return
+  }
+
+  const { projectId: _projectId, ...data } = result.data
+  localPapers.value = {
+    ...localPapers.value,
+    ...data,
+    status: data.source === 'fallback' ? 'fallback' : 'ready',
+    resultContext: data.source === 'fallback' ? null : { query: value, options: options ?? {} },
+    loadedAt: new Date().toISOString(),
+  }
 }
 
 /** 换项目时清理本页输入。检索结果和最近检索词由 store 隔离。 */
 watch(
   () => [isCloud.value, project.value?.projectId ?? null],
   () => {
+    localRequest?.abort()
+    localRequest = undefined
+    localPapers.value = emptyPapersState()
     query.value = ''
     sort.value = 'relevance'
     field.value = 'all'
     inputError.value = ''
   },
 )
+onScopeDispose(() => localRequest?.abort())
 
 async function submit(): Promise<void> {
   await perform(query.value, sort.value === 'relevance' && field.value === 'all'
@@ -106,7 +138,7 @@ async function submit(): Promise<void> {
 }
 
 async function retry(): Promise<void> {
-  const options = cloud.papers.options
+  const options = activeSearch.value.options
   await perform(lastQuery.value, options && (options.sort || options.field) ? options : undefined)
 }
 
@@ -118,7 +150,7 @@ function fieldLabel(value: PapersSearchOptions['field']): string {
 
 const promptText = computed(() => {
   const stage = stageName.value === null ? '' : `，当前阶段是「${stageName.value}」`
-  const direction = query.value.trim() || (isCloud.value ? lastQuery.value : '') || projectName.value
+  const direction = query.value.trim() || lastQuery.value || projectName.value
   return (
     `我在做课程项目「${projectName.value}」${stage}。` +
     `请帮我检索近 5 年关于「${direction}」的论文：` +
@@ -183,7 +215,7 @@ function doiHref(doi: string): string {
 }
 
 function loadedText(): string {
-  const value = cloud.papers.loadedAt
+  const value = activeSearch.value.loadedAt
   if (value === null) return ''
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
@@ -195,8 +227,7 @@ function loadedText(): string {
   <header class="page-head">
     <div class="page-head-main">
       <h1>论文推荐</h1>
-      <p v-if="isCloud">当前项目：{{ projectName || '未命名' }}。检索按你填写的方向查 OpenAlex 的标题与摘要，结果来自真实检索，不是模型生成的标题。</p>
-      <p v-else>当前项目：{{ projectName || '未命名' }}。本地项目没有账号归属，不能在站内检索；下面给你一段可直接粘贴到 GPT 或学术搜索的提示词。</p>
+      <p>当前项目：{{ projectName || '未命名' }}。按研究方向在 OpenAlex 中检索论文。</p>
     </div>
     <div class="page-head-actions">
       <button class="btn" type="button" @click="router.push('/advisor')">去问顾问</button>
@@ -220,62 +251,9 @@ function loadedText(): string {
   </section>
 
   <template v-else>
-    <!-- 本地项目：没有服务端归属，诚实说明只能自己查 -->
-    <section v-if="!isCloud" class="card local-papers">
-      <div class="card-h">本地项目：自己检索</div>
-      <div class="card-b">
-        <div class="notice notice-info">
-          <div class="notice-text">
-            <template v-if="cloudEnabled">
-              真实论文检索需要登录后使用<strong>云端项目</strong>（检索要校验项目归属）。
-            </template>
-            填写方向后可以复制提示词。建议到学术数据库核对论文标题与 DOI。
-          </div>
-        </div>
-
-        <p v-if="stageName" class="local-stage">当前阶段：{{ stageName }}（提示词里会带上它）</p>
-
-        <label class="field-label" for="local-paper-query">你想了解的方向</label>
-        <div class="search-row">
-          <input id="local-paper-query" v-model="query" :maxlength="PAPERS_QUERY_MAX_LENGTH"
-            placeholder="留空时用项目名称" />
-        </div>
-        <label class="field-label" for="local-paper-prompt">检索提示词</label>
-        <textarea id="local-paper-prompt" class="prompt-box" readonly :value="promptText"></textarea>
-        <div class="prompt-actions">
-          <button class="btn primary" type="button" @click="copyPrompt">复制提示词</button>
-          <button class="btn" type="button" @click="router.push('/')">回工作台</button>
-        </div>
-
-        <template v-if="localDirections.length">
-          <h3 class="local-subtitle">这个项目预置的检索方向</h3>
-          <p class="local-note">来自题目模板，不是 AI 现场生成的；每条都附了可直接粘贴的检索提示词。</p>
-          <article
-            v-for="(item, index) in localDirections"
-            :key="`paper-${index}`"
-            class="local-direction"
-          >
-            <h4>{{ item.title }}</h4>
-            <p class="local-meta">{{ item.meta }}</p>
-            <p v-if="item.why" class="local-why">{{ item.why }}</p>
-            <a
-              v-if="item.link"
-              class="btn"
-              :href="item.link"
-              target="_blank"
-              rel="noopener noreferrer"
-            >打开论文链接</a>
-          </article>
-        </template>
-      </div>
-    </section>
-
-    <!-- 云端项目：真实检索 -->
-    <template v-else>
       <section class="card search-card">
         <div class="card-h">
           检索论文
-          <span class="tag search-tag">真实论文 · 服务端代理 OpenAlex</span>
         </div>
         <div class="card-b">
           <form class="search-form" @submit.prevent="submit">
@@ -325,8 +303,11 @@ function loadedText(): string {
 
           <div v-if="status === 'fallback'" class="notice notice-warn" role="status">
             <div class="notice-text">
-              <b>这次没连上论文检索服务，不是「没有相关论文」。</b><br />
+              <b>这次检索服务暂不可用。</b><br />
               {{ notice || '检索服务暂时不可用，请稍后重试。' }}
+              <template v-if="!isCloud && activeSearch.options.field && activeSearch.options.field !== 'all'">
+                选择「全部学科」重新检索，可在 OpenAlex 暂不可用时使用 Crossref。
+              </template>
             </div>
             <button class="btn" type="button" :disabled="loading" @click="retry">重试</button>
           </div>
@@ -340,11 +321,11 @@ function loadedText(): string {
             <button class="btn" type="button" :disabled="loading" @click="retry">重试</button>
           </div>
 
-          <details v-if="status === 'fallback' || errorMessage !== ''" class="search-alternative">
+          <details v-if="!isCloud || status === 'fallback' || errorMessage !== ''" class="search-alternative">
             <summary>改用外部学术检索</summary>
             <p class="search-hint">复制以下提示词，搜索后在学术数据库核对论文标题和 DOI。</p>
-            <label class="sr-only" for="cloud-paper-prompt">检索提示词</label>
-            <textarea id="cloud-paper-prompt" class="prompt-box" readonly :value="promptText"></textarea>
+            <label class="sr-only" for="paper-prompt">检索提示词</label>
+            <textarea id="paper-prompt" class="prompt-box" readonly :value="promptText"></textarea>
             <button class="btn" type="button" @click="copyPrompt">复制检索提示词</button>
           </details>
 
@@ -355,6 +336,8 @@ function loadedText(): string {
               英文术语（wave height forecasting）通常比中文命中更多。
             </p>
           </div>
+
+          <p v-if="activeSearch.source === 'crossref' && notice" class="search-hint" role="status">{{ notice }}</p>
 
           <div v-if="showEmptyResult" class="empty-state">
             <h3>这次没有检索到论文</h3>
@@ -368,12 +351,12 @@ function loadedText(): string {
 
           <div v-if="showList" class="paper-list">
             <div class="paper-list-head">
-              <span>找到 {{ papers.length }} 篇</span>
+              <span>找到 {{ papers.length }} 篇 · {{ activeSearch.source === 'crossref' ? 'Crossref' : 'OpenAlex' }}</span>
               <small v-if="loadedText()">{{ loadedText() }}</small>
             </div>
-            <p v-if="cloud.papers.resultContext" class="search-hint">
-              {{ cloud.papers.resultContext.query }} · {{ cloud.papers.resultContext.options.sort === 'citations' ? '被引量优先' : '相关性优先' }}
-              · {{ fieldLabel(cloud.papers.resultContext.options.field) }}
+            <p v-if="activeSearch.resultContext" class="search-hint">
+              {{ activeSearch.resultContext.query }} · {{ activeSearch.resultContext.options.sort === 'citations' ? '被引量优先' : '相关性优先' }}
+              · {{ fieldLabel(activeSearch.resultContext.options.field) }}
             </p>
             <article v-for="(item, index) in papers" :key="`${item.title}-${index}`" class="paper">
               <h3 class="paper-title">{{ item.title }}</h3>
@@ -405,7 +388,17 @@ function loadedText(): string {
       </section>
 
 
-    </template>
+    <section v-if="!isCloud && localDirections.length" class="card">
+      <div class="card-h">项目预置的检索方向</div>
+      <div class="card-b">
+        <article v-for="(item, index) in localDirections" :key="index" class="local-direction">
+          <h4>{{ item.title }}</h4>
+          <p class="local-meta">{{ item.meta }}</p>
+          <p v-if="item.why" class="local-why">{{ item.why }}</p>
+          <a v-if="item.link" class="btn" :href="item.link" target="_blank" rel="noopener noreferrer">打开论文链接</a>
+        </article>
+      </div>
+    </section>
   </template>
 </template>
 
@@ -461,11 +454,6 @@ function loadedText(): string {
   background: var(--surface-2);
   resize: vertical;
 }
-.prompt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-/* 根节点不写外边距：页面级间距只有 .page 的 gap 一个来源 */
-.local-stage { margin-top: 10px; font-size: 12.5px; color: var(--ink-2); }
-.local-subtitle { margin-top: 20px; font-size: 13.5px; font-weight: 600; }
-.local-note { margin-top: 4px; font-size: 12px; color: var(--ink-3); line-height: 1.7; }
 .local-direction { border-top: 1px dashed var(--line-soft); padding-top: 12px; margin-top: 12px; }
 .local-direction h4 { font-size: 13.5px; line-height: 1.55; }
 .local-meta { margin-top: 4px; font-size: 12px; color: var(--ink-4); }
