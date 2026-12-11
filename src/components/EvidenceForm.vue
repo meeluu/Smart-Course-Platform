@@ -13,9 +13,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{ submit: [input: SubmitEvidenceInput] }>()
 
-type EvidenceMode = 'progress' | 'complete'
-
-const mode = ref<EvidenceMode>('progress')
 const target = ref('')
 const didWhat = ref('')
 const foundWhat = ref('')
@@ -42,7 +39,6 @@ function newSubmissionId(): string {
 }
 
 function reset() {
-  mode.value = 'progress'
   target.value = ''
   didWhat.value = ''
   foundWhat.value = ''
@@ -57,18 +53,18 @@ function chooseFile(event: Event) {
   attachmentName.value = input.files?.[0]?.name ?? null
 }
 
-function submit() {
-  if (props.submitting || (mode.value === 'complete' && !canComplete.value)) return
-  const foundParts = [foundWhat.value.trim()].filter((value) => value !== '')
+function submit(event: SubmitEvent) {
+  const complete = event.submitter instanceof HTMLButtonElement && event.submitter.value === 'complete'
+  if (props.submitting || (complete && !canComplete.value)) return
   emit('submit', {
     submissionId: submissionId.value,
     taskId: selectedTask.value?.id ?? null,
     milestoneName: selectedMilestone.value?.t ?? null,
     didWhat: didWhat.value,
-    foundWhat: foundParts.length > 0 ? foundParts.join('；') : null,
+    foundWhat: foundWhat.value.trim() || null,
     stillUnsure: stillUnsure.value || null,
     attachmentName: attachmentName.value,
-    complete: mode.value === 'complete',
+    complete,
   })
 }
 
@@ -83,7 +79,7 @@ defineExpose({ reset })
 <template>
   <form class="evidence-form" @submit.prevent="submit">
     <label for="evidence-target">对应阶段或任务</label>
-    <select id="evidence-target" v-model="target" class="proj-select" @change="mode = 'progress'">
+    <select id="evidence-target" v-model="target" class="proj-select">
       <option value="">其他进展（不关联阶段或任务）</option>
       <optgroup v-if="milestones.length" label="阶段">
         <option v-for="milestone in milestones" :key="milestone.t" :value="`stage:${milestone.t}`">
@@ -97,37 +93,14 @@ defineExpose({ reset })
       </optgroup>
     </select>
 
-    <fieldset class="mode-switch">
-      <legend>这次提交的目的</legend>
-      <button
-        type="button"
-        class="mode-option"
-        :class="{ active: mode === 'progress' }"
-        @click="mode = 'progress'"
-      >
-        记录进展
-      </button>
-      <button
-        type="button"
-        class="mode-option complete"
-        :class="{ active: mode === 'complete' }"
-        :disabled="props.submitting || !canComplete"
-        @click="mode = 'complete'"
-      >
-        {{ selectedMilestone ? '确认完成阶段' : '确认完成' }}
-      </button>
-    </fieldset>
     <template v-if="selectedMilestone">
-      <p v-if="selectedMilestone.doneCriteria" class="mode-hint">阶段完成标准：{{ selectedMilestone.doneCriteria }}</p>
-      <p v-if="mode === 'complete'" class="mode-hint">
-        保存后会将「{{ selectedMilestone.t }}」标记为已完成。
-        <template v-if="unfinishedMilestoneTasks">该阶段还有 {{ unfinishedMilestoneTasks }} 个任务待单独处理。</template>
-      </p>
+      <p v-if="selectedMilestone.doneCriteria" class="evidence-hint">阶段完成标准：{{ selectedMilestone.doneCriteria }}</p>
+      <p v-if="canComplete && unfinishedMilestoneTasks" class="evidence-hint">该阶段还有 {{ unfinishedMilestoneTasks }} 个任务待单独处理。</p>
     </template>
-    <p v-else-if="mode === 'complete' && selectedTask" class="mode-hint">
-      提交后“{{ selectedTask.title }}”会从进行中变为已完成。
-    </p>
-    <p v-else-if="mode === 'complete'" class="mode-hint error">确认完成需要先选择一个已认领的进行中任务。</p>
+    <template v-else-if="selectedTask">
+      <p v-if="selectedTask.doneCriteria" class="evidence-hint">任务完成标准：{{ selectedTask.doneCriteria }}</p>
+      <p v-if="selectedTask.status === 'todo'" class="evidence-hint">认领这项任务后即可确认完成。</p>
+    </template>
 
     <label for="evidence-did">完成了什么 <small>（必填）</small></label>
     <textarea id="evidence-did" v-model="didWhat" required maxlength="300" placeholder="一句话说明产出"></textarea>
@@ -149,20 +122,21 @@ defineExpose({ reset })
     </div>
     <input ref="attachmentInput" type="file" style="display:none" @change="chooseFile" />
 
-    <div class="form-actions">
-      <button
-        class="submit"
-        type="submit"
-        :disabled="props.submitting || (mode === 'complete' && !canComplete)"
-      >
-        <template v-if="props.submitting">保存中…</template>
-        <template v-else-if="mode === 'complete'">
-          {{ selectedMilestone ? '保存工作记录并完成阶段' : '保存工作记录并确认完成' }}
-        </template>
-        <template v-else>只保存这次进展</template>
+    <div class="form-actions evidence-actions">
+      <button class="btn" :class="{ primary: !canComplete }" type="submit" :disabled="props.submitting">
+        {{ props.submitting ? '保存中…' : '只保存进展' }}
       </button>
-      <span class="form-note">保存工作记录后，系统会再请求下一步建议。</span>
+      <button
+        v-if="selectedTask || selectedMilestone"
+        class="btn primary"
+        type="submit"
+        value="complete"
+        :disabled="props.submitting || !canComplete"
+      >
+        {{ selectedMilestone ? '完成阶段并保存记录' : '完成任务并保存记录' }}
+      </button>
     </div>
+    <p class="evidence-hint">保存工作记录后，系统会再请求下一步建议。</p>
   </form>
 </template>
 
@@ -173,23 +147,7 @@ defineExpose({ reset })
 .evidence-form textarea { min-height: 62px; }
 .evidence-form select { min-height: 40px; }
 
-.mode-switch {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-  border: 0; margin: 0;
-}
-.mode-switch legend { grid-column: 1 / -1; font-size: 13.5px; font-weight: 500; color: var(--ink-2); margin-bottom: 6px; }
-.mode-option {
-  border: 1px solid var(--control-line); border-radius: var(--r-sm); background: var(--surface);
-  color: var(--ink-2); padding: 10px 8px; font-size: 13.5px;
-  transition: border-color var(--dur-1) var(--ease), background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
-}
-.mode-option:hover:not(:disabled) { border-color: var(--accent); }
-.mode-option.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-deep); font-weight: 600; }
-.mode-option.complete.active { border-color: var(--ok); background: var(--ok-soft); color: var(--ok); }
-.mode-option:disabled { cursor: not-allowed; opacity: .45; }
-
-.mode-hint, .form-note { color: var(--ink-3); font-size: 12.5px; line-height: 1.6; margin-top: 6px; }
-.mode-hint.error { color: var(--warn); }
+.evidence-hint { color: var(--ink-3); font-size: var(--fs-hint); line-height: 1.6; margin-top: 6px; }
 
 .upbox {
   margin-top: 16px;
@@ -205,15 +163,5 @@ defineExpose({ reset })
 .upbox:hover { border-color: var(--accent); color: var(--accent); }
 .upbox.has { border-style: solid; border-color: var(--ok); color: var(--ok); background: var(--ok-soft); }
 
-.evidence-form .form-actions { margin-top: 18px; display: block; }
-.evidence-form button.submit {
-  width: 100%; min-height: 44px;
-  background: var(--accent); color: var(--on-accent);
-  border: 0; border-radius: var(--r-sm);
-  font-size: 14.5px; font-weight: 600;
-  transition: background var(--dur-1) var(--ease);
-}
-.evidence-form button.submit:hover:not(:disabled) { background: var(--accent-deep); }
-.evidence-form button.submit:disabled { cursor: not-allowed; opacity: .55; }
-.form-note { display: block; text-align: center; }
+.evidence-actions .btn { flex: 1 1 auto; min-height: 44px; }
 </style>

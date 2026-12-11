@@ -1311,8 +1311,13 @@ watch(
         <div class="card-b">
           <div class="timeline">
             <div v-for="(item, i) in recentEvidence" :key="i + ':' + item.time + ':' + item.text" class="tl-item">
-              <div class="tl-time">{{ item.time }}</div>
-              <div class="tl-text">{{ item.text }}</div>
+              <div class="tl-meta">
+                <span class="tl-time">{{ item.time }}</span>
+                <span v-if="item.taskStatus" class="state" :class="item.taskStatus">
+                  <i aria-hidden="true"></i>当前任务状态 · {{ taskStatusText(item.taskStatus) }}
+                </span>
+              </div>
+              <div class="tl-text"><span v-if="item.taskStatus" class="tl-note-label">记录内容</span>{{ item.text }}</div>
               <div class="tl-who">{{ item.who }}</div>
             </div>
           </div>

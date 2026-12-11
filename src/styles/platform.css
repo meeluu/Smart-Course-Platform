@@ -657,6 +657,8 @@ select { cursor:pointer; -webkit-appearance:auto; appearance:auto; }
 }
 .tl-item:last-child { padding-bottom:0; }
 .tl-item:last-child::after { display:none; }
+.tl-meta { display:flex; flex-wrap:wrap; align-items:center; column-gap:var(--s3); }
 .tl-time { font-size:var(--fs-label); color:var(--ink-4); }
 .tl-text { font-size:var(--fs-list); color:var(--ink); line-height:var(--lh-loose); margin-top:2px; overflow-wrap:anywhere; }
+.tl-note-label { margin-inline-end:var(--s2); font-size:var(--fs-label); color:var(--ink-3); }
 .tl-who { font-size:var(--fs-label); color:var(--ink-3); margin-top:2px; }

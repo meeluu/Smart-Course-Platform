@@ -297,9 +297,10 @@ describe('EvidenceForm', () => {
     })
 
     await wrapper.get('#evidence-target').setValue(`task:${task.id}`)
-    await wrapper.get('button.mode-option.complete').trigger('click')
     await wrapper.find('#evidence-did').setValue('确认任务完成')
-    await wrapper.find('form').trigger('submit')
+    const complete = wrapper.get('button[value="complete"]')
+    expect(complete.text()).toBe('完成任务并保存记录')
+    await wrapper.get('form').trigger('submit', { submitter: complete.element })
     expect(wrapper.emitted('submit')?.[1]?.[0]).toMatchObject({
       taskId: task.id,
       complete: true,
@@ -322,18 +323,16 @@ describe('EvidenceForm', () => {
     expect(submissions[0]?.[0]).toEqual(submissions[1]?.[0])
   })
 
-  it('requires a new completion choice when switching the record target', async () => {
-    const doingTask = makeTask('doing')
+  it('only enables task completion for a selected, claimed task', async () => {
+    const task = makeTask('todo')
     const wrapper = mount(EvidenceForm, {
-      props: { tasks: [doingTask], milestones: [], projectKey: doingTask.projectId },
+      props: { tasks: [task], milestones: [], projectKey: task.projectId },
     })
 
-    await wrapper.get('#evidence-target').setValue(`task:${doingTask.id}`)
-    await wrapper.get('button.mode-option.complete').trigger('click')
+    await wrapper.get('#evidence-target').setValue(`task:${task.id}`)
+    expect(wrapper.get('button[value="complete"]').attributes('disabled')).toBeDefined()
     await wrapper.get('#evidence-target').setValue('')
-
-    expect(wrapper.get('button.mode-option.complete').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('button.submit').text()).toBe('只保存这次进展')
+    expect(wrapper.find('button[value="complete"]').exists()).toBe(false)
   })
 
   it('shows the selected stage criteria and submits stage completion without a task', async () => {
@@ -347,10 +346,10 @@ describe('EvidenceForm', () => {
 
     await wrapper.get('#evidence-target').setValue('stage:规则确认')
     expect(wrapper.text()).toContain('提交规则参数表')
-    expect(wrapper.get('button.mode-option.complete').text()).toBe('确认完成阶段')
-    await wrapper.get('button.mode-option.complete').trigger('click')
+    const complete = wrapper.get('button[value="complete"]')
+    expect(complete.text()).toBe('完成阶段并保存记录')
     await wrapper.get('#evidence-did').setValue('规则参数表已核对')
-    await wrapper.get('form').trigger('submit')
+    await wrapper.get('form').trigger('submit', { submitter: complete.element })
 
     expect(wrapper.emitted('submit')?.[0]?.[0]).toMatchObject({
       taskId: null,
@@ -696,6 +695,42 @@ describe('WorkbenchView', () => {
 
     expect(store.aiStatus).toBe('idle')
     expect(wrapper.findAll('.recommendation-list .step-card')).toHaveLength(0)
+  })
+
+  it('shows the linked task status separately and only removes the option after explicit completion', async () => {
+    const store = freshStore()
+    const title = '补充事件编号与规则版本的口径说明'
+    createProject(store)
+    const task = seedTask(store, 'doing', title)
+    const wrapper = mount(WorkbenchView, { props: { section: 'records' } })
+
+    await wrapper.get('#evidence-target').setValue(`task:${task.id}`)
+    await wrapper.get('#evidence-did').setValue('已完成')
+    await wrapper.get('#evidence-found').setValue('正常')
+    await wrapper.get('form.evidence-form').trigger('submit')
+    await flushPromises()
+
+    expect(wrapper.get('.tl-text').text()).toContain(`【${title}】已完成；发现：正常`)
+    expect(wrapper.get('#evidence-target').text()).toContain(`${title} · 进行中`)
+    expect(wrapper.get('.tl-item').text()).toContain('当前任务状态 · 进行中')
+
+    await wrapper.get('#evidence-target').setValue(`task:${task.id}`)
+    await wrapper.get('#evidence-did').setValue('口径说明已核对')
+    const complete = wrapper.get('button[value="complete"]')
+    await wrapper.get('form.evidence-form').trigger('submit', { submitter: complete.element })
+    await flushPromises()
+
+    expect(wrapper.get('#evidence-target').text()).not.toContain(title)
+    expect(wrapper.findAll('.tl-item .state').map((row) => row.text())).toEqual([
+      '当前任务状态 · 已完成',
+      '当前任务状态 · 已完成',
+    ])
+
+    wrapper.unmount()
+    freshStore()
+    const reloaded = mount(WorkbenchView, { props: { section: 'records' } })
+    expect(reloaded.get('.tl-item').text()).toContain('当前任务状态 · 已完成')
+    expect(reloaded.get('#evidence-target').text()).not.toContain(title)
   })
 
   it('shows a persistent saved-evidence hint when the advisor falls back', async () => {

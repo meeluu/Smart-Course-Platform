@@ -104,9 +104,13 @@ export function composeEvidenceText(project: Project, evidence: Evidence): strin
     evidence.taskId === null
       ? undefined
       : (project.tasks ?? []).find((item) => item.id === evidence.taskId)
+  return formatEvidenceText(evidence, task?.title)
+}
+
+function formatEvidenceText(evidence: Evidence, taskTitle?: string): string {
   const label = evidence.milestoneName
     ? `${evidence.completesMilestone ? '阶段已完成' : '阶段进展'} · ${evidence.milestoneName}`
-    : (task?.title ?? '其他进展')
+    : (taskTitle ?? '其他进展')
 
   const parts = [evidence.didWhat]
   const foundWhat = normalizeNullable(evidence.foundWhat)
@@ -121,13 +125,18 @@ export function composeEvidenceText(project: Project, evidence: Evidence): strin
 
 /** `Project.evidence` 的兼容投影：按时间倒序，最新的在最前 */
 export function deriveEvidenceViews(project: Project): EvidenceItem[] {
+  const tasksById = new Map((project.tasks ?? []).map((task) => [task.id, task]))
   return [...evidencesOf(project)]
     .sort(byCreatedAtDesc)
-    .map((item) => ({
-      time: toDisplayTime(item.createdAt),
-      text: composeEvidenceText(project, item),
-      who: normalizeNullable(item.author) ?? '我 · 刚提交',
-    }))
+    .map((item) => {
+      const task = item.taskId === null ? undefined : tasksById.get(item.taskId)
+      return {
+        time: toDisplayTime(item.createdAt),
+        text: formatEvidenceText(item, task?.title),
+        who: normalizeNullable(item.author) ?? '我 · 刚提交',
+        ...(task === undefined ? {} : { taskStatus: task.status }),
+      }
+    })
 }
 
 /** `Project.doubts` 的兼容投影：只保留未解决疑问的文本，顺序与 `openDoubts` 一致 */
